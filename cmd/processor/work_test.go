@@ -299,3 +299,41 @@ func TestABatchSavedTwiceIsThereOnce(t *testing.T) {
 		t.Errorf("%d positions (%v), want 20", n, err)
 	}
 }
+
+// The broker gives up on a message after 20 failed deliveries unless told otherwise, and a session that ends with a batch
+// in hand is one for each of its messages.
+func TestManySessionsWithTheDatabaseAwaySetNothingAside(t *testing.T) {
+	conn, q, _ := services(t)
+	publish(t, conn, q, 20)
+	for session := range 25 {
+		own, err := amqp.Dial(os.Getenv("TEST_AMQP_URL"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tried := make(chan struct{}, 1000)
+		ctx, stop := context.WithCancel(t.Context())
+		ended := make(chan error, 1)
+		go func() {
+			ended <- process(ctx, own, q, saverFunc(func(context.Context, []position.Packet) error {
+				tried <- struct{}{}
+				return errors.New("the database is away")
+			}), settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond})
+		}()
+		select {
+		case <-tried:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("session %d got no message: %d set aside, %d in the queue", session+1, waiting(t, conn, q.Dead()), waiting(t, conn, q.Name))
+		}
+		stop()
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("session %d did not stop", session+1)
+		}
+		_ = own.Close()
+	}
+	eventually(t, "20 messages in the queue", func() bool { return waiting(t, conn, q.Name) == 20 })
+	if n := waiting(t, conn, q.Dead()); n != 0 {
+		t.Errorf("%d good messages were set aside", n)
+	}
+}

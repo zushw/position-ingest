@@ -51,6 +51,10 @@ func Declare(ch *amqp.Channel, q Queue) error {
 		"x-overflow":                "reject-publish",
 		"x-dead-letter-exchange":    "",
 		"x-dead-letter-routing-key": q.Dead(),
+		// No limit of deliveries. By default the broker gives up on a message after 20, and each lost connection is one
+		// for every message in hand: a link that fails again and again would send good positions to the dead letter
+		// queue. What cannot be read is rejected by us, at the first delivery.
+		"x-delivery-limit": -1,
 		// The default, at-most-once, may lose a message on its way to the dead letter queue.
 		"x-dead-letter-strategy": "at-least-once",
 	}
