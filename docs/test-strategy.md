@@ -1,10 +1,10 @@
 ---
-last_verified_commit: c673033
+last_verified_commit: 7648e8b
 ---
 
 # Test strategy
 
-**Measured on:** 2026-12-23 · **Reference commit:** `c673033`
+**Measured on:** 2026-12-23 · **Reference commit:** `7648e8b`
 
 Which tests keep a change in one part from breaking another. The names of the cases and the totals are in
 `test-baseline.json`, written by `node tools/test-baseline.mjs --update`.

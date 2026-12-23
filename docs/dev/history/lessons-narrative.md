@@ -46,3 +46,10 @@ eye and was satisfied, because in every trial nothing had been lost. The review 
 "A processor asked to stop ends in under 10 s, also with the database frozen" had a test, of the function that saves a
 batch. The process also says goodbye to the database, and that took 65 seconds; it also asks the broker to let it go, and
 with the broker frozen that took 17. Each was found by stopping the real container with one dependency paused.
+
+## L4 — a protection was turned off inside a fix
+
+The review of Stage 1.2 showed good positions reaching the dead letter queue after 21 lost connections. The fix turned the
+limit of deliveries off, with a comment, a test and an ADR that quoted the warning of the documentation, and called itself
+closed. Everything was written down except that it was a choice for somebody else. Looked at again as a choice, it was
+the wrong one: the processor can say that the fault is not of the message, and then the limit may stay.

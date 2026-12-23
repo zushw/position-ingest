@@ -140,8 +140,9 @@ Order: 1 first, because the other runs need its report to be right; 6 last, beca
   the other. Fixed in `42c97d2`. A first explanation was wrong, and its patch was taken out.
 - `[finding]` The health checks of the broker and of the database took up to three cores on a busy computer, and the
   measurements of Stage 1.1 were taken with them running. Fixed in `5707678`; those numbers are to be taken again.
-- `[decision]` The queue has no limit of deliveries (ADR 1.2.0001). The plan counted each absence of the broker as one of 20;
-  the review showed that 21 of them were enough to lose good positions to the dead letter queue.
+- `[decision]` The processor holds messages only while the database works (ADR 1.2.0002). The review showed that 21 lost
+  connections with the database away sent good positions to the dead letter queue. The first fix, no limit of deliveries,
+  was replaced after the Stage closed.
 - `[decision]` The broker has 1 GiB instead of 768 MiB. All the parts together still fit in the 4 GiB of Docker.
 - `[decision]` The process ends by itself 9 s after being asked to stop, whatever it is waiting for: a kill loses nothing.
 - `[finding]` A run of the script hung for 40 minutes, because Git Bash rewrote an address and the wait had no limit. Fixed:
@@ -152,8 +153,7 @@ Order: 1 first, because the other runs need its report to be right; 6 last, beca
 ### Audit
 
 The `reviewer` read the diff without this plan. It found five serious defects and seven that mattered; each was reproduced
-by a failing test or by a run, and fixed. The full suite with the services has to run once more on the last commit of code,
-`c673033`: the computer was in use by another measurement when the Stage closed.
+by a failing test or by a run, and fixed. The full suite, with the services and the race detector, is green on `7648e8b`.
 
 | Criterion | Evidence |
 |---|---|

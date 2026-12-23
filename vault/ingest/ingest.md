@@ -1,6 +1,6 @@
 ---
 tags: [ingest]
-last_verified_commit: c673033
+last_verified_commit: 7648e8b
 ---
 
 # The path of a packet
@@ -11,8 +11,8 @@ last_verified_commit: c673033
 | 2. Publish | `internal/queue/queue.go`, `Publish` | the broker confirms, within 5 seconds; otherwise `503`, and the device comes back in 5 to 30 s |
 | 3. Answer `202` | `receive` | step 2 |
 | 4. Group | `internal/batch/batch.go`, `Run` | the batch is full, or its first item waited `BATCH_WAIT` |
-| 5. Save | `internal/store/store.go`, `Save` | MongoDB confirms on disk (majority); otherwise it tries again, sleeping 0.1 s to 5 s |
-| 6. Acknowledge | `cmd/processor/main.go`, `work` | step 5 |
+| 5. Save | `internal/store/store.go`, `Save` | MongoDB confirms on disk (majority); otherwise everything in hand goes back to the queue, and the worker waits for the database, sleeping 0.1 s to 5 s between tries |
+| 6. Acknowledge | `cmd/processor/work.go`, `consume` | step 5 |
 
 One message in the queue is one packet, with 1 to 100 positions.
 
@@ -35,13 +35,13 @@ One message in the queue is one packet, with 1 to 100 positions.
   came back; from the first one on, it refuses everything until the next session declares the queue again.
 - The library puts no limit on a write to the socket, and a stuck write holds the lock that closing needs. `keep.go` gives
   each write 3 s, and `Publish` waits for it in another goroutine.
-- On one channel, closing while cancelling hangs for good: each takes the broker's answer to the other. `work` waits for
-  the cancel first.
+- On one channel, closing while cancelling hangs for good: each takes the broker's answer to the other. `consume` cancels
+  once, and closes after.
 - Deleting the queue loses what is inside it, confirmed or not. To change its limit: stop the receiver, let it
   empty, then delete.
 - A lost connection ends the session, not the process: `queue.Keep` builds another one from nothing (ADR 1.2.0001).
 - The length of the queue does not show what the workers hold, up to `PREFETCH` each.
-- A database that is away for more than 30 minutes makes the broker
-  [cancel the consumer](https://www.rabbitmq.com/docs/consumers); the session ends and another begins.
+- Losing a connection counts a failed delivery for every message in hand, and 20 of them send a message to the dead letter
+  queue. That is why a worker holds nothing while the database is away (ADR 1.2.0002).
 - A duplicate key is not an error in `store.go`. In the history it means "already saved". In the last position it
   only means "there is one stored", older or newer, so the write is tried once more.

@@ -10,6 +10,10 @@ superseded_by:
 
 # 1.2.0001 — A lost connection to the broker is replaced whole, inside the process
 
+> **Erratum, 2026-12-23.** The part about deliveries without a limit no longer holds. The limit is 20 again, and good
+> positions are kept out of the dead letter queue in another way: ADR 1.2.0002, the processor holds messages only while the
+> database works.
+
 ## Context
 
 The services ended when they lost the broker, and Compose started them again. While the broker was away nobody answered:
