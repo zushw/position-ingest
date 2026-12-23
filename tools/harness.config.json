@@ -203,7 +203,7 @@
   "floors": {
     "businessRuleFiles": 2,
     "adrs": 2,
-    "testFiles": 4,
+    "testFiles": 6,
     "markdowns": 20,
     "skills": 8,
     "documents": 20,
@@ -212,7 +212,7 @@
     "envKeysWithConsumer": 0,
     "countsInProse": 0,
     "countPairs": 0,
-    "stagesWithPlan": 0,
+    "stagesWithPlan": 1,
     "routes": 0,
     "migrations": 0,
     "packageScripts": 0,
