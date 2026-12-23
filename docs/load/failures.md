@@ -60,7 +60,8 @@ MongoDB stopped for 229 s at 5,000 a second, until the queue held its million me
 
 - **A real loss.** One kill of the database in five lost 48 confirmed positions. See [`durability.md`](durability.md).
 - **A limit of 3 s dropped good connections** to a broker that was only busy, and 48,000 packets of a million were refused or
-  got no answer. The receiver now looks for signs of life instead.
+  got no answer. Another load was running on the computer during that run, which made the broker slower; the defect was
+  ours, and a test repeats it without any load. The receiver now looks for signs of life instead.
 - **The broker went over its memory** while it emptied 345,000 messages. It has 1 GiB now, instead of 768 MiB.
 - **The computer matters as much as the design.** With another project busy beside it, the same runs refused up to 11,000
   packets. The tables are from quiet runs.
