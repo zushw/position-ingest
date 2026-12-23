@@ -11,7 +11,7 @@ last_verified_commit: 7648e8b
 | 2. Publish | `internal/queue/queue.go`, `Publish` | the broker confirms, within 5 seconds; otherwise `503`, and the device comes back in 5 to 30 s |
 | 3. Answer `202` | `receive` | step 2 |
 | 4. Group | `internal/batch/batch.go`, `Run` | the batch is full, or its first item waited `BATCH_WAIT` |
-| 5. Save | `internal/store/store.go`, `Save` | MongoDB confirms on disk (majority); otherwise everything in hand goes back to the queue, and the worker waits for the database, sleeping 0.1 s to 5 s between tries |
+| 5. Save | `internal/store/store.go`, `Save` | MongoDB, in a replica set, confirms on disk (majority); otherwise everything in hand goes back to the queue, and the worker waits for the database, sleeping 0.1 s to 5 s between tries |
 | 6. Acknowledge | `cmd/processor/work.go`, `consume` | step 5 |
 
 One message in the queue is one packet, with 1 to 100 positions.
@@ -22,7 +22,9 @@ One message in the queue is one packet, with 1 to 100 positions.
 |---|---|---|
 | queue | 1,000,000 messages or 1 GB, whichever comes first | `internal/queue/queue.go` |
 | batch, wait, workers, prefetch | 500 packets, 50 ms, 4, 1,000 | `compose.yaml`, by environment |
-| one try to save, one write to the broker | 30 s, 3 s | `cmd/processor/main.go`, `internal/queue/keep.go` |
+| one try to save | 30 s | `cmd/processor/main.go` |
+| silence of the broker before it is replaced | 10 s | `internal/queue/socket.go` |
+| messages waiting for the broker at once | 10,000 | `internal/queue/queue.go` |
 | an idle connection of a device | 2 minutes | `cmd/receiver/main.go` |
 | a stop | 5 s for all that is in hand, 9 s for the whole process | `cmd/processor/main.go`, `internal/stop/stop.go` |
 | memory | broker 1024 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
@@ -33,8 +35,9 @@ One message in the queue is one packet, with 1 to 100 positions.
 - Each worker has a channel of its own, so "acknowledge everything up to here" covers only its own messages.
 - The broker confirms a message even when no queue takes it. `queue.go` publishes as mandatory and looks for what
   came back; from the first one on, it refuses everything until the next session declares the queue again.
-- The library puts no limit on a write to the socket, and a stuck write holds the lock that closing needs. `keep.go` gives
-  each write 3 s, and `Publish` waits for it in another goroutine.
+- The library puts no limit on a write to the socket, and a stuck write holds the lock that closing needs. `socket.go`
+  waits while the broker gives signs of life, because a busy one stops reading on purpose, and gives up when it is silent.
+- MongoDB alone loses what it confirmed if it is killed at that moment, so the store refuses it (ADR 1.2.0003).
 - On one channel, closing while cancelling hangs for good: each takes the broker's answer to the other. `consume` cancels
   once, and closes after.
 - Deleting the queue loses what is inside it, confirmed or not. To change its limit: stop the receiver, let it

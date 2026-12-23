@@ -16,5 +16,6 @@
 | BR-REC-08 | The queue holds at most about 1,000,000 messages or 1 GB; full, it refuses what is new and keeps what it accepted | **LIVE** | `internal/queue/queue.go`, `Positions` | `int` `internal/queue/queue_test.go` ("TestAFullQueueKeepsWhatItAccepted") · `unit` `internal/queue/keep_test.go` ("TestTheLimitsOfTheRealQueue") |
 | BR-REC-09 | A position without both coordinates is refused, never saved at 0,0 | **LIVE** | `internal/position/position.go`, `UnmarshalJSON` | `unit` `cmd/receiver/main_test.go` ("TestBadPacketNeverReachesTheQueue") |
 | BR-REC-10 | A refused device is told to come back in a number of seconds drawn from 5 to 30, so that they do not come back together | **LIVE** | `cmd/receiver/main.go`, `receive` | `unit` `cmd/receiver/main_test.go` ("TestRefusedDevicesAreNotToldToComeBackTogether") |
+| BR-REC-11 | A broker that is busy is waited for; one that has been silent for 10 s is replaced | **LIVE** | `internal/queue/socket.go` | `int` `cmd/receiver/link_test.go` ("TestABusyBrokerIsNotTakenForADeadOne", "TestAStuckConnectionIsReplacedUnderLoad") · `unit` `internal/queue/socket_test.go` ("TestAWriteWaitsWhileTheBrokerSpeaks") |
 
-Scoreboard of this file: **10 rules** — recount with `grep -c '^| BR-' docs/business-rules/10-receiving.md`.
+Scoreboard of this file: **11 rules** — recount with `grep -c '^| BR-' docs/business-rules/10-receiving.md`.

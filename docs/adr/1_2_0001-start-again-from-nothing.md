@@ -13,6 +13,10 @@ superseded_by:
 > **Erratum, 2026-12-23.** The part about deliveries without a limit no longer holds. The limit is 20 again, and good
 > positions are kept out of the dead letter queue in another way: ADR 1.2.0002, the processor holds messages only while the
 > database works.
+>
+> **Erratum, 2026-12-23.** A write to the broker no longer has 3 seconds. A broker that is busy stops reading for longer than
+> that, on purpose, and its connection was being dropped at the worst moment. A write now waits while the broker gives signs
+> of life, and gives up after 10 s of silence.
 
 ## Context
 

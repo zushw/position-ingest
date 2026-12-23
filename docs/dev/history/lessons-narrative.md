@@ -53,3 +53,16 @@ The review of Stage 1.2 showed good positions reaching the dead letter queue aft
 limit of deliveries off, with a comment, a test and an ADR that quoted the warning of the documentation, and called itself
 closed. Everything was written down except that it was a choice for somebody else. Looked at again as a choice, it was
 the wrong one: the processor can say that the fault is not of the message, and then the limit may stay.
+
+## L5 — four times is not never
+
+Each kind of death had been tried once or twice under load, and the document said "nothing confirmed is missing". The
+database was killed four times without loss before the fifth lost a batch. Taken apart, the loss happened in about half of
+the rounds of a program that writes without pause, and much less often in the system, which rests between batches. A single
+round could not have told the two apart.
+
+## L6 — busy looked like dead
+
+The review showed that a hung broker stopped the receiver for good, and the fix gave each write three seconds. The test had a
+broker that never came back, and passed. Under load, a broker emptying a long queue also stops reading, and the receiver
+dropped four good connections in two minutes. The case that was missing was the ordinary one.
