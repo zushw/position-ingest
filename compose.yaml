@@ -72,6 +72,26 @@ services:
     profiles: [load]
     entrypoint: [loadgen, -target, "http://receiver:8080", -metrics, "http://processor:8080/metrics", -mongo, "mongodb://mongo:27017"]
 
+  # docker compose run --rm test
+  # Every test, against the real services and with the race detector.
+  test:
+    image: golang:1.27.5
+    profiles: [test]
+    command: [go, test, -race, -count=1, -p, "2", ./...]
+    working_dir: /src
+    cpus: 2
+    mem_limit: 1g
+    environment:
+      TEST_MONGO_URI: mongodb://mongo:27017
+    volumes:
+      - .:/src:ro
+      - gocache:/root/.cache
+      - gomod:/go/pkg/mod
+    depends_on:
+      mongo: { condition: service_healthy }
+
 volumes:
+  gocache:
+  gomod:
   rabbitmq:
   mongo:

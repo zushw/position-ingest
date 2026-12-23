@@ -1,0 +1,23 @@
+---
+status: active
+updated_at: 2026-12-23
+---
+
+# Architecture decisions — index
+
+One line per decision. **A session loads this index and opens the body only of what the Stage touches.**
+
+| Enters | Does not enter |
+|---|---|
+| a decision **expensive to reverse** that **restricts future work** | calibration — a `[decision]` in the Stage's `technical.md` |
+| a choice between real alternatives, with one refused for a reason | a measured fact — goes to the domain doc |
+
+Ceiling of **80 lines** per ADR. An `accepted` body is **immutable**: a correction enters as a dated erratum at the
+top. Template: `templates/adr.md`.
+
+## Step 1 — from the vehicle to the database
+
+| id | Decision | Stage | Context |
+|---|---|---|---|
+| [1.1.0001](1_1_0001-order-does-not-matter.md) | The order of arrival does not matter | 1.1 | ingest |
+| [1.1.0002](1_1_0002-bounded-quorum-queue.md) | One bounded quorum queue in RabbitMQ, not Kafka | 1.1 | ingest |
