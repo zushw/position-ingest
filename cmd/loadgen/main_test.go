@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,5 +122,38 @@ func TestPositionsOfARunDoNotRepeat(t *testing.T) {
 			}
 			seen[k] = true
 		}
+	}
+}
+
+func gauges(t *testing.T, values map[string]float64) families {
+	t.Helper()
+	text := ""
+	for name, v := range values {
+		text += fmt.Sprintf("# TYPE %s gauge\n%s %v\n", name, name, v)
+	}
+	got, err := parse(strings.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// Docker on Windows corrects its clock in jumps, and the start time of every process moves with it.
+func TestAClockCorrectionIsNotARestart(t *testing.T) {
+	before := gauges(t, map[string]float64{"process_start_time_seconds": 1000, "processor_instance": 7})
+	if restarted(before, gauges(t, map[string]float64{"process_start_time_seconds": 1005, "processor_instance": 7})) {
+		t.Error("the same process was called a restart")
+	}
+	if !restarted(before, gauges(t, map[string]float64{"process_start_time_seconds": 1000, "processor_instance": 8})) {
+		t.Error("another process was called the same")
+	}
+}
+
+func TestAClockThatJumpedIsSaid(t *testing.T) {
+	if got := clockJump(10*time.Second, 10*time.Second+20*time.Millisecond); got != 0 {
+		t.Errorf("a small difference was called a jump of %s", got)
+	}
+	if got := clockJump(10*time.Second, 5*time.Second); got != -5*time.Second {
+		t.Errorf("jump = %s, want -5s", got)
 	}
 }

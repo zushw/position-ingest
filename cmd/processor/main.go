@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"os/signal"
 	"syscall"
@@ -27,6 +28,9 @@ import (
 const saveTimeout = 30 * time.Second
 
 var (
+	instance = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "processor_instance", Help: "A number drawn at the start: another number is another process.",
+	})
 	saved = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "processor_positions_saved_total", Help: "Positions the database confirmed, repeated ones included.",
 	})
@@ -95,6 +99,7 @@ func run(ctx context.Context) error {
 	}
 	defer conn.Close()
 
+	instance.Set(float64(rand.Uint32()))
 	http.Handle("GET /metrics", promhttp.Handler())
 	go func() { log.Print(http.ListenAndServe(config.String("ADDR", ":8080"), nil)) }()
 

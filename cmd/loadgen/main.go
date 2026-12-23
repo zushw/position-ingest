@@ -78,6 +78,11 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("backlog   %s to finish after the last packet\n", waited.Round(100*time.Millisecond))
+	// Round(0) drops the reading that no correction touches, and leaves the one on the wall.
+	now := time.Now()
+	if jump := clockJump(now.Sub(p.start), now.Round(0).Sub(p.start.Round(0))); jump != 0 {
+		fmt.Printf("clock     jumped %s during the run: do not trust \"to disk\"\n", jump.Round(time.Millisecond))
+	}
 	reportProcessor(before, scrape(*metrics))
 
 	lost, err := missing(confirmed, p.stored(ctx, db))

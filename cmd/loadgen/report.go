@@ -46,8 +46,7 @@ func acceptedTimes(results []result) []time.Duration {
 }
 
 func reportProcessor(before, after families) {
-	const started = "process_start_time_seconds"
-	if before[started].GetMetric()[0].GetGauge().GetValue() != after[started].GetMetric()[0].GetGauge().GetValue() {
+	if restarted(before, after) {
 		fmt.Println("to disk   not measured: the processor started again during the run")
 		return
 	}
@@ -63,6 +62,22 @@ func reportProcessor(before, after families) {
 	if packets, ok := quantile(before, after, "processor_batch_packets", .5); ok {
 		fmt.Printf("batches   p50 %.0f packets, saved in p50 %s  p99 %s\n", packets, at("processor_save_seconds", .5), at("processor_save_seconds", .99))
 	}
+}
+
+// restarted compares the number each processor draws when it starts. The start time does not serve: it is worked out
+// from the clock, which Docker on Windows corrects in jumps.
+func restarted(before, after families) bool {
+	const instance = "processor_instance"
+	return before[instance].GetMetric()[0].GetGauge().GetValue() != after[instance].GetMetric()[0].GetGauge().GetValue()
+}
+
+// clockJump is how far the clock moved by itself during the run, or zero when it is too little to matter.
+func clockJump(elapsed, byClock time.Duration) time.Duration {
+	jump := byClock - elapsed
+	if jump.Abs() < 50*time.Millisecond {
+		return 0
+	}
+	return jump
 }
 
 // quantile gives the upper edge of the bucket the quantile falls in, counting only what happened between the two
