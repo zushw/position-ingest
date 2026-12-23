@@ -1,0 +1,100 @@
+// Command durability writes to MongoDB without stopping until somebody kills it, waits for it to come back, and looks
+// for every document it had confirmed. It asks for the same guarantee as internal/store and uses nothing else of the
+// system: what is missing here was lost by the database.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
+)
+
+const (
+	writers = 4
+	batch   = 50
+)
+
+func main() {
+	uri := flag.String("mongo", "mongodb://localhost:27017", "the database that will be killed")
+	journal := flag.Bool("journal", false, "ask for the journal in words, besides the majority")
+	flag.Parse()
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+
+	concern := writeconcern.Majority()
+	if *journal {
+		yes := true
+		concern.Journal = &yes
+	}
+	client, err := mongo.Connect(options.Client().ApplyURI(*uri).SetWriteConcern(concern))
+	if err != nil {
+		log.Fatal(err)
+	}
+	documents := client.Database("durability").Collection(fmt.Sprintf("run%d", time.Now().UnixNano()))
+	if _, err := documents.InsertOne(ctx, bson.D{{Key: "_id", Value: -1}}); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("writing") // the script kills the database some time after this line
+
+	var mu sync.Mutex
+	var confirmed []int
+	var wg sync.WaitGroup
+	for w := range writers {
+		wg.Go(func() {
+			for n := 0; ; n++ {
+				ids, docs := make([]int, batch), make([]bson.D, batch)
+				for i := range docs {
+					ids[i] = w*100_000_000 + n*batch + i
+					docs[i] = bson.D{{Key: "_id", Value: ids[i]}}
+				}
+				try, cancel := context.WithTimeout(ctx, 3*time.Second)
+				_, err := documents.InsertMany(try, docs, options.InsertMany().SetOrdered(false))
+				cancel()
+				if err != nil {
+					return // it is gone, and this batch was not confirmed
+				}
+				mu.Lock()
+				confirmed = append(confirmed, ids...)
+				mu.Unlock()
+				time.Sleep(5 * time.Millisecond)
+			}
+		})
+	}
+	wg.Wait()
+
+	for client.Ping(ctx, nil) != nil {
+		if ctx.Err() != nil {
+			log.Fatal("the database did not come back in time")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	var stored []struct {
+		ID int `bson:"_id"`
+	}
+	cursor, err := documents.Find(ctx, bson.D{})
+	if err == nil {
+		err = cursor.All(ctx, &stored)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	there := make(map[int]bool, len(stored))
+	for _, d := range stored {
+		there[d.ID] = true
+	}
+	lost := 0
+	for _, id := range confirmed {
+		if !there[id] {
+			lost++
+		}
+	}
+	fmt.Printf("confirmed %d lost %d\n", len(confirmed), lost)
+}

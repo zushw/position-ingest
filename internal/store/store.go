@@ -45,9 +45,13 @@ func CheckURI(uri string) error {
 // Open connects and makes sure the index exists. With lastPosition false, Save writes only the history.
 func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store, error) {
 	client, err := mongo.Connect(options.Client().ApplyURI(uri).
-		// Majority waits for the journal on disk, so "saved" survives a crash of the database.
+		// Majority waits for the journal on disk. Together with the replica set, "saved" survives the death of the database.
 		SetWriteConcern(writeconcern.Majority()))
 	if err != nil {
+		return nil, err
+	}
+	if err := mustBeSet(ctx, client); err != nil {
+		(&Store{client: client}).Close()
 		return nil, err
 	}
 	db := client.Database(database)
@@ -74,6 +78,21 @@ func (s *Store) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
 	_ = s.client.Disconnect(ctx)
+}
+
+// mustBeSet refuses a MongoDB that runs alone. It confirms writes that it loses if it is killed at that moment, and we
+// would have told the queue to forget them. A replica set does not, even with one member.
+func mustBeSet(ctx context.Context, client *mongo.Client) error {
+	var hello struct {
+		SetName string `bson:"setName"`
+	}
+	if err := client.Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&hello); err != nil {
+		return fmt.Errorf("ask the database what it is: %w", err)
+	}
+	if hello.SetName == "" {
+		return errors.New("the database is not in a replica set, and alone it may lose what it confirmed")
+	}
+	return nil
 }
 
 // Ready says whether the database answers.

@@ -3,7 +3,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/...
+RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/... ./load/...
 
 FROM alpine:3
 COPY --from=build /out/ /usr/local/bin/
