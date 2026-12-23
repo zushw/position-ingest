@@ -11,6 +11,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"github.com/zushw/position-ingest/internal/brokertest"
 	"github.com/zushw/position-ingest/internal/position"
 )
 
@@ -27,7 +28,7 @@ func open(t *testing.T) *Store {
 	}
 	t.Cleanup(func() {
 		_ = s.history.Database().Drop(ctx)
-		_ = s.Close(ctx)
+		s.Close()
 	})
 	return s
 }
@@ -106,5 +107,28 @@ func TestTheNewerOfTwoFirstPositionsWins(t *testing.T) {
 	}
 	if stale > 0 {
 		t.Errorf("%d of %d vehicles were left with the older position", stale, rounds*vehicles)
+	}
+}
+
+func TestCloseDoesNotWaitForAFrozenDatabase(t *testing.T) {
+	uri := os.Getenv("TEST_MONGO_URI")
+	if uri == "" {
+		t.Skip("TEST_MONGO_URI is not set")
+	}
+	proxy := brokertest.NewProxy(t, uri)
+	s, err := Open(t.Context(), proxy.URL, fmt.Sprintf("test_%d", time.Now().UnixNano()), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy.Freeze()
+	closed := make(chan struct{})
+	go func() {
+		s.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(closeTimeout + 2*time.Second):
+		t.Fatal("still closing")
 	}
 }

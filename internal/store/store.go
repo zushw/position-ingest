@@ -48,7 +48,7 @@ func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store,
 		Options: options.Index().SetUnique(true),
 	})
 	if err != nil {
-		_ = client.Disconnect(ctx)
+		(&Store{client: client}).Close()
 		return nil, fmt.Errorf("create index: %w", err)
 	}
 	return s, nil
@@ -57,7 +57,15 @@ func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store,
 // Drop deletes the whole database. Only tests call it, each on a database of its own.
 func (s *Store) Drop(ctx context.Context) error { return s.history.Database().Drop(ctx) }
 
-func (s *Store) Close(ctx context.Context) error { return s.client.Disconnect(ctx) }
+// closeTimeout bounds the goodbye.
+const closeTimeout = time.Second
+
+// Close says goodbye to the database, without waiting for one that does not answer.
+func (s *Store) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+	defer cancel()
+	_ = s.client.Disconnect(ctx)
+}
 
 // Save writes the packets. Saving the same ones again, or in another order, ends in the same state:
 // that is what lets the queue deliver twice and several workers run at once.

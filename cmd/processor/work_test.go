@@ -41,7 +41,7 @@ func services(t *testing.T) (*amqp.Connection, queue.Queue, *store.Store) {
 		}
 		_ = conn.Close()
 		_ = db.Drop(context.Background())
-		_ = db.Close(context.Background())
+		db.Close()
 	})
 	return conn, q, db
 }
@@ -64,7 +64,7 @@ func TestWhatCannotBeReadIsSetAsideAndTheRestIsSaved(t *testing.T) {
 	defer stop()
 	done := make(chan error, 1)
 	cfg := settings{workers: 1, batch: 10, prefetch: 10, wait: 10 * time.Millisecond}
-	go func() { done <- work(ctx, conn, q, db, cfg, "worker") }()
+	go func() { done <- work(ctx, context.WithoutCancel(ctx), conn, q, db, cfg, "worker") }()
 
 	ch, err := conn.Channel()
 	if err != nil {
@@ -155,7 +155,7 @@ func TestADatabaseThatComesBackGetsEverything(t *testing.T) {
 	defer stop()
 	done := make(chan error, 1)
 	go func() {
-		done <- work(ctx, conn, q, flaky, settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond}, "worker")
+		done <- work(ctx, context.WithoutCancel(ctx), conn, q, flaky, settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond}, "worker")
 	}()
 
 	eventually(t, "20 positions saved", func() bool {
@@ -183,7 +183,7 @@ func TestAStopWithTheDatabaseAwayLeavesTheMessagesInTheQueue(t *testing.T) {
 	defer stop()
 	done := make(chan error, 1)
 	go func() {
-		done <- work(ctx, conn, q, away, settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond}, "worker")
+		done <- work(ctx, context.WithoutCancel(ctx), conn, q, away, settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond}, "worker")
 	}()
 	for range 5 { // by the fifth try the pause is long
 		<-tried
@@ -335,5 +335,63 @@ func TestManySessionsWithTheDatabaseAwaySetNothingAside(t *testing.T) {
 	eventually(t, "20 messages in the queue", func() bool { return waiting(t, conn, q.Name) == 20 })
 	if n := waiting(t, conn, q.Dead()); n != 0 {
 		t.Errorf("%d good messages were set aside", n)
+	}
+}
+
+func TestAStopDoesNotWaitForAFrozenBroker(t *testing.T) {
+	conn, q, db := services(t)
+	publish(t, conn, q, 20)
+	broker := brokertest.NewProxy(t, os.Getenv("TEST_AMQP_URL"))
+	own, err := amqp.Dial(broker.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	ended := make(chan struct{})
+	go func() {
+		_ = process(ctx, own, q, db, settings{workers: 2, batch: 10, prefetch: 20, wait: 10 * time.Millisecond})
+		close(ended)
+	}()
+	eventually(t, "20 positions saved", func() bool {
+		n, err := db.CountPrefix(t.Context(), "v")
+		return err == nil && n == 20
+	})
+	broker.Freeze()
+	stop()
+	select {
+	case <-ended:
+	case <-time.After(stopGrace + 2*time.Second):
+		t.Fatalf("still there %s after the stop", stopGrace+2*time.Second)
+	}
+}
+
+// Every batch in hand shares the same few seconds: ten of them cannot take ten times as long.
+func TestAStopWithManySlowBatchesInHandEndsOnTime(t *testing.T) {
+	conn, q, _ := services(t)
+	publish(t, conn, q, 100)
+	saving := make(chan struct{}, 100)
+	slow := saverFunc(func(ctx context.Context, _ []position.Packet) error {
+		saving <- struct{}{}
+		select {
+		case <-time.After(2 * time.Second):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	ended := make(chan struct{})
+	go func() {
+		_ = process(ctx, conn, q, slow, settings{workers: 1, batch: 10, prefetch: 100, wait: 10 * time.Millisecond})
+		close(ended)
+	}()
+	<-saving
+	stop()
+	select {
+	case <-ended:
+	case <-time.After(stopGrace + 2*time.Second):
+		t.Fatalf("still there %s after the stop, %d batches later", stopGrace+2*time.Second, len(saving))
 	}
 }

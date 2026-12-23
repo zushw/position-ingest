@@ -9,8 +9,6 @@ import (
 	"log"
 	"math/rand/v2"
 	"net/http"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -23,6 +21,7 @@ import (
 	"github.com/zushw/position-ingest/internal/position"
 	"github.com/zushw/position-ingest/internal/queue"
 	"github.com/zushw/position-ingest/internal/retry"
+	"github.com/zushw/position-ingest/internal/stop"
 	"github.com/zushw/position-ingest/internal/store"
 )
 
@@ -30,7 +29,7 @@ const (
 	// saveTimeout is long on purpose: the driver uses it to wait for a database that is away, and a batch may hold
 	// 50,000 positions. A short one could give up on a slow database again and again, and never finish.
 	saveTimeout = 30 * time.Second
-	// stopGrace is how long a try may still take after a stop. Docker kills what has not ended in 10 s.
+	// stopGrace is how long everything in hand may still take, all together, after a stop.
 	stopGrace = 5 * time.Second
 )
 
@@ -83,8 +82,8 @@ func (s settings) check() error {
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	ctx, end := stop.Context(stop.Limit)
+	defer end()
 	if err := run(ctx); err != nil {
 		log.Fatal(err)
 	}
@@ -115,7 +114,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return nil // asked to stop while waiting
 	}
-	defer db.Close(context.Background())
+	defer db.Close()
 	log.Printf("processing with %+v", cfg)
 	queue.Keep(ctx, config.String("AMQP_URL", "amqp://app:app@localhost:5672/"), func(ctx context.Context, conn *amqp.Connection) error {
 		return process(ctx, conn, queue.Positions, db, cfg)
@@ -135,9 +134,15 @@ func process(ctx context.Context, conn *amqp.Connection, q queue.Queue, db saver
 		end()
 	}()
 
+	over, giveUp := after(session, stopGrace)
+	defer giveUp()
+	// The workers ask the broker to let them go, and one that is frozen never answers.
+	hurry := context.AfterFunc(over, func() { _ = conn.CloseDeadline(time.Now().Add(time.Second)) })
+	defer hurry()
+
 	done := make(chan error, cfg.workers)
 	for i := range cfg.workers {
-		go func() { done <- work(session, conn, q, db, cfg, fmt.Sprintf("worker-%d", i)) }()
+		go func() { done <- work(session, over, conn, q, db, cfg, fmt.Sprintf("worker-%d", i)) }()
 	}
 	var first error
 	for range cfg.workers {
@@ -156,6 +161,13 @@ func process(ctx context.Context, conn *amqp.Connection, q queue.Queue, db saver
 	}
 }
 
+// after returns a context that ends some time after ctx does.
+func after(ctx context.Context, wait time.Duration) (context.Context, context.CancelFunc) {
+	later, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	context.AfterFunc(ctx, func() { time.AfterFunc(wait, cancel) })
+	return later, cancel
+}
+
 // saver is the database, seen from here.
 type saver interface {
 	Save(ctx context.Context, packets []position.Packet) error
@@ -166,8 +178,9 @@ type item struct {
 	packet position.Packet
 }
 
-// work has a channel of its own, so "everything up to this message" means only its own messages.
-func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db saver, cfg settings, name string) error {
+// work takes messages until ctx ends, and finishes with the ones it has until over does. It has a channel of its own, so
+// "everything up to this message" means only its own messages.
+func work(ctx, over context.Context, conn *amqp.Connection, q queue.Queue, db saver, cfg settings, name string) error {
 	ch, err := conn.Channel()
 	if err != nil {
 		return err
@@ -185,14 +198,14 @@ func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db saver, c
 	}
 	// On shutdown, ask for no more messages; the ones already here are still saved.
 	cancelled := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
+	keep := context.AfterFunc(ctx, func() {
 		_ = ch.Cancel(name, false)
 		close(cancelled)
 	})
 	// Closing the channel while it is being cancelled hangs: each asks the broker a question, and the library gives
 	// the first answer to either of them.
 	defer func() {
-		if !stop() {
+		if !keep() {
 			<-cancelled
 		}
 	}()
@@ -228,7 +241,7 @@ func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db saver, c
 		for _, it := range group {
 			packets = append(packets, it.packet)
 		}
-		if err := save(ctx, db, packets); err != nil {
+		if err := save(ctx, over, db, packets); err != nil {
 			return err
 		}
 		return ch.Ack(group[len(group)-1].tag, true)
@@ -260,14 +273,16 @@ func decode(body []byte) (position.Packet, error) {
 	return p, err
 }
 
-// save insists until the database has the packets. It gives up only when ctx ends, and a try already under way then
-// still has stopGrace to finish.
-func save(ctx context.Context, db saver, packets []position.Packet) error {
+// save insists until the database has the packets. When ctx ends it tries no more, and a try already under way has until
+// over to finish.
+func save(ctx, over context.Context, db saver, packets []position.Packet) error {
 	var took time.Duration
-	err := retry.Do(ctx, func(ctx context.Context) error {
+	err := retry.Do(ctx, func(context.Context) error {
 		start := time.Now()
 		defer func() { took = time.Since(start) }()
-		return try(ctx, db, packets)
+		try, cancel := context.WithTimeout(over, saveTimeout)
+		defer cancel()
+		return db.Save(try, packets)
 	}, func(err error, pause time.Duration) {
 		saveFailures.Inc()
 		log.Printf("could not save %d packets, next try in %s: %.300s", len(packets), pause.Round(time.Millisecond), err)
@@ -286,12 +301,4 @@ func save(ctx context.Context, db saver, packets []position.Packet) error {
 	}
 	saved.Add(float64(n))
 	return nil
-}
-
-func try(ctx context.Context, db saver, packets []position.Packet) error {
-	own, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
-	defer cancel()
-	stop := context.AfterFunc(ctx, func() { time.AfterFunc(stopGrace, cancel) })
-	defer stop()
-	return db.Save(own, packets)
 }

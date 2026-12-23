@@ -10,9 +10,7 @@ import (
 	"log"
 	"math/rand/v2"
 	"net/http"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -22,6 +20,7 @@ import (
 	"github.com/zushw/position-ingest/internal/config"
 	"github.com/zushw/position-ingest/internal/position"
 	"github.com/zushw/position-ingest/internal/queue"
+	"github.com/zushw/position-ingest/internal/stop"
 )
 
 const (
@@ -40,8 +39,8 @@ type publisher interface {
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	ctx, end := stop.Context(stop.Limit)
+	defer end()
 	if err := run(ctx); err != nil {
 		log.Fatal(err)
 	}

@@ -78,7 +78,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer db.Close(ctx)
+	defer db.Close()
 	var confirmed []key
 	for _, r := range results {
 		if r.status == http.StatusAccepted {
