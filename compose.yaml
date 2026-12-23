@@ -1,0 +1,69 @@
+# Everything here fits in the 4 GiB given to Docker on the machine where the numbers are taken.
+# The credentials are for this machine only: every port is bound to the loopback address.
+name: position-ingest
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine
+    hostname: rabbitmq # the broker names its data after the host
+    mem_limit: 768m
+    environment:
+      RABBITMQ_DEFAULT_USER: app
+      RABBITMQ_DEFAULT_PASS: app
+    volumes:
+      - ./deploy/rabbitmq.conf:/etc/rabbitmq/conf.d/20-position-ingest.conf:ro
+      - rabbitmq:/var/lib/rabbitmq
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
+    healthcheck:
+      test: rabbitmq-diagnostics -q check_port_connectivity
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  mongo:
+    image: mongo:9.0.9
+    mem_limit: 1536m
+    command: ["--wiredTigerCacheSizeGB", "0.75"]
+    volumes: ["mongo:/data/db"]
+    ports: ["127.0.0.1:27017:27017"]
+    healthcheck:
+      test: mongosh --quiet --eval "db.adminCommand('ping').ok"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  receiver:
+    build: .
+    image: position-ingest
+    command: receiver
+    mem_limit: 256m
+    restart: on-failure
+    environment: &env
+      AMQP_URL: amqp://app:app@rabbitmq:5672/
+      MONGO_URI: mongodb://mongo:27017
+      GOMEMLIMIT: 200MiB
+    ports: ["127.0.0.1:8090:8080"]
+    depends_on: &ready
+      rabbitmq: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+
+  processor:
+    image: position-ingest
+    command: processor
+    mem_limit: 256m
+    restart: on-failure
+    environment:
+      <<: *env
+      WORKERS: ${WORKERS:-4}
+      BATCH_SIZE: ${BATCH_SIZE:-500}
+      BATCH_WAIT: ${BATCH_WAIT:-50ms}
+      PREFETCH: ${PREFETCH:-1000}
+      LAST_POSITION: ${LAST_POSITION:-true}
+    ports: ["127.0.0.1:8091:8080"]
+    depends_on:
+      <<: *ready
+      receiver: { condition: service_started } # it builds the image
+
+volumes:
+  rabbitmq:
+  mongo:

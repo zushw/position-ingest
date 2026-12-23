@@ -1,0 +1,4 @@
+/bin/
+/results/
+*.pprof
+*.exe

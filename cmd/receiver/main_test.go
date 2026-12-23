@@ -1,0 +1,66 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zushw/position-ingest/internal/position"
+	"github.com/zushw/position-ingest/internal/queue"
+)
+
+type fakeQueue struct {
+	err  error
+	body []byte
+}
+
+func (f *fakeQueue) Publish(_ context.Context, body []byte) error {
+	f.body = body
+	return f.err
+}
+
+func post(q *fakeQueue, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	receive(q)(w, httptest.NewRequest(http.MethodPost, "/v1/positions", strings.NewReader(body)))
+	return w
+}
+
+func valid() string {
+	return fmt.Sprintf(`{"vehicle_id":"v1","received_at":"2001-01-01T00:00:00Z","positions":[{"recorded_at":%q,"lat":1,"lon":2}]}`,
+		time.Now().Format(time.RFC3339Nano))
+}
+
+func TestAcceptedOnlyWithTheQueue(t *testing.T) {
+	q := &fakeQueue{}
+	if w := post(q, valid()); w.Code != http.StatusAccepted {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	var p position.Packet
+	if err := json.Unmarshal(q.body, &p); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(p.ReceivedAt) > time.Minute {
+		t.Errorf("received_at came from the device: %s", p.ReceivedAt)
+	}
+}
+
+func TestFullQueueAsksToTryLater(t *testing.T) {
+	w := post(&fakeQueue{err: queue.ErrRefused}, valid())
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
+		t.Errorf("status %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
+	}
+}
+
+func TestBadPacketNeverReachesTheQueue(t *testing.T) {
+	for _, body := range []string{`{`, `{"vehicle_id":"v1"}`, `{"vehicle_id":"` + strings.Repeat("v", maxBody) + `"}`} {
+		q := &fakeQueue{}
+		if w := post(q, body); w.Code != http.StatusBadRequest || q.body != nil {
+			t.Errorf("status %d, published %q", w.Code, q.body)
+		}
+	}
+}
