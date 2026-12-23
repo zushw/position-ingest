@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -34,4 +37,37 @@ func TestRefusedBetween(t *testing.T) {
 	if first, _ := refusedBetween(p, []result{{1, 0, 202}}); !first.IsZero() {
 		t.Errorf("nothing was refused, and it says %s", first)
 	}
+}
+
+func TestWhatTheQueueLineSays(t *testing.T) {
+	at := time.Unix(1000, 0)
+	for want, samples := range map[string][]sample{
+		"never seen":               nil,
+		"besides what the workers": {{at, 20}},
+		"had not caught up":        {{at, 20}, {at, 900}},
+		"again at":                 {{at, 900}, {at, 20}},
+	} {
+		if got := describeQueue(samples, 100); !strings.Contains(got, want) {
+			t.Errorf("%q does not say %q", got, want)
+		}
+	}
+}
+
+// Forward and back again: at the end nothing shows, and what was measured in between is wrong all the same.
+func TestAJumpThatWasUndoneIsStillSaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		defer stop()
+		start := time.Now()
+		worst := worstJump(ctx, func() (time.Duration, time.Duration) {
+			elapsed := time.Since(start)
+			if elapsed > 3*time.Second && elapsed < 6*time.Second {
+				return elapsed, elapsed + 2*time.Second
+			}
+			return elapsed, elapsed
+		})
+		if worst != 2*time.Second {
+			t.Errorf("worst jump %s, want 2s", worst)
+		}
+	})
 }

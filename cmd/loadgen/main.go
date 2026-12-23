@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -28,6 +29,14 @@ type result struct {
 }
 
 func main() {
+	if !measure() {
+		os.Exit(1)
+	}
+}
+
+// measure is false when something that was confirmed is missing, when a good message was set aside, or when it could not
+// find out.
+func measure() bool {
 	target := flag.String("target", "http://localhost:8090", "receiver")
 	metrics := flag.String("metrics", "http://localhost:8091/metrics", "processor metrics")
 	mongoURI := flag.String("mongo", "mongodb://localhost:27017", "database, to check what was saved")
@@ -51,16 +60,22 @@ func main() {
 	}
 
 	var before families
+	var aside int
 	if !*calibrate {
 		before = scrape(*metrics)
+		var err error
+		if aside, err = setAside(*amqpURL, queue.Positions); err != nil {
+			log.Fatal(err)
+		}
 	}
 	watching, stopWatching := context.WithCancel(context.Background())
-	watched := make(chan []sample, 1)
+	watched, jumped := make(chan []sample, 1), make(chan time.Duration, 1)
 	if *calibrate {
 		watched <- nil
 	} else {
 		go func() { watched <- watch(watching, *amqpURL, queue.Positions) }()
 	}
+	go func() { jumped <- worstJump(watching, clocks(time.Now())) }()
 	p.start = time.Now()
 	results := run(p, int(p.packetRate*duration.Seconds()), *conns, send)
 	sending := time.Since(p.start)
@@ -69,7 +84,7 @@ func main() {
 	fmt.Printf("asked     %d positions/s, %.0f packets/s, %d per packet, for %s\n", *rate, p.packetRate, *per, *duration)
 	reportAnswers(results, sending)
 	if *calibrate {
-		return
+		return true
 	}
 	reportFailures(p, results, samples)
 
@@ -90,10 +105,8 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("backlog   %s to finish after the last packet\n", waited.Round(100*time.Millisecond))
-	// Round(0) drops the reading that no correction touches, and leaves the one on the wall.
-	now := time.Now()
-	if jump := clockJump(now.Sub(p.start), now.Round(0).Sub(p.start.Round(0))); jump != 0 {
-		fmt.Printf("clock     jumped %s during the run: do not trust \"to disk\"\n", jump.Round(time.Millisecond))
+	if jump := <-jumped; jump != 0 {
+		fmt.Printf("clock     jumped by up to %s during the run: do not trust \"to disk\"\n", jump.Round(time.Millisecond))
 	}
 	reportProcessor(before, scrape(*metrics))
 
@@ -102,6 +115,12 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("check     confirmed %d positions, of which missing in the database: %d\n", len(confirmed), lost)
+	asideNow, err := setAside(*amqpURL, queue.Positions)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("set aside %d messages\n", asideNow-aside)
+	return lost == 0 && asideNow == aside
 }
 
 // run sends packet i when it is due, for every i below total.

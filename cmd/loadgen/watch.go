@@ -43,6 +43,44 @@ func watch(ctx context.Context, url string, q queue.Queue) []sample {
 	return samples
 }
 
+// setAside counts the messages in the dead letter queue.
+func setAside(url string, q queue.Queue) (int, error) {
+	conn, err := amqp.Dial(url)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	ch, err := conn.Channel()
+	if err != nil {
+		return 0, err
+	}
+	state, err := ch.QueueDeclarePassive(q.Dead(), true, false, false, false, nil)
+	return state.Messages, err
+}
+
+// worstJump compares two clocks until ctx ends, and returns how far they were apart at the worst moment.
+func worstJump(ctx context.Context, read func() (elapsed, byClock time.Duration)) time.Duration {
+	worst := time.Duration(0)
+	for {
+		select {
+		case <-ctx.Done():
+			return worst
+		case <-time.After(500 * time.Millisecond):
+		}
+		if jump := clockJump(read()); jump.Abs() > worst.Abs() {
+			worst = jump
+		}
+	}
+}
+
+// clocks gives the time since start as counted, which no correction touches, and as the clock on the wall says.
+func clocks(start time.Time) func() (elapsed, byClock time.Duration) {
+	return func() (time.Duration, time.Duration) {
+		now := time.Now()
+		return now.Sub(start), now.Round(0).Sub(start.Round(0))
+	}
+}
+
 // caughtUp finds the longest backlog, and the first moment after it with less than enough messages waiting. The time
 // is zero when that did not happen.
 func caughtUp(samples []sample, enough int) (peak sample, back time.Time) {
@@ -81,13 +119,21 @@ func reportFailures(p plan, results []result, samples []sample) {
 	if first, last := refusedBetween(p, results); !first.IsZero() {
 		fmt.Printf("refused   from %s to %s\n", first.Format(clock), last.Format(clock))
 	}
-	peak, back := caughtUp(samples, int(p.packetRate))
+	fmt.Println(describeQueue(samples, int(p.packetRate)))
+}
+
+// describeQueue speaks of the messages waiting for a worker. The broker does not say here how many the workers hold,
+// up to PREFETCH each, so a short queue is not called an absence of backlog.
+func describeQueue(samples []sample, second int) string {
+	peak, back := caughtUp(samples, second)
 	switch {
-	case peak.waiting < int(p.packetRate):
-		fmt.Printf("queue     at most %d waiting: less than a second of load\n", peak.waiting)
+	case len(samples) == 0:
+		return "queue     never seen: the broker did not answer"
+	case peak.waiting < second:
+		return fmt.Sprintf("queue     at most %d waiting, besides what the workers held", peak.waiting)
 	case back.IsZero():
-		fmt.Printf("queue     at most %d waiting, at %s; had not caught up at the end of the load\n", peak.waiting, peak.at.Format(clock))
+		return fmt.Sprintf("queue     at most %d waiting, at %s; had not caught up at the end of the load", peak.waiting, peak.at.Format(clock))
 	default:
-		fmt.Printf("queue     at most %d waiting, at %s; less than a second of load again at %s\n", peak.waiting, peak.at.Format(clock), back.Format(clock))
+		return fmt.Sprintf("queue     at most %d waiting, at %s; less than a second of load again at %s", peak.waiting, peak.at.Format(clock), back.Format(clock))
 	}
 }
