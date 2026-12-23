@@ -81,21 +81,23 @@ func clocks(start time.Time) func() (elapsed, byClock time.Duration) {
 	}
 }
 
-// caughtUp finds the longest backlog, and the first moment after it with less than enough messages waiting. The time
-// is zero when that did not happen.
+// caughtUp finds the longest backlog, and the moment from which fewer than enough messages were waiting for good. A
+// single low reading does not count: the broker sometimes gives one in the middle of a long queue. The time is zero when
+// the backlog was still there at the last look.
 func caughtUp(samples []sample, enough int) (peak sample, back time.Time) {
-	after := 0
 	for i, s := range samples {
 		if s.waiting > peak.waiting {
-			peak, after = s, i
+			peak = s
 		}
-	}
-	for _, s := range samples[after:] {
 		if s.waiting < enough {
-			return peak, s.at
+			continue
+		}
+		back = time.Time{}
+		if i+1 < len(samples) {
+			back = samples[i+1].at
 		}
 	}
-	return peak, time.Time{}
+	return peak, back
 }
 
 // refusedBetween says when the first and the last answer other than 202 arrived.

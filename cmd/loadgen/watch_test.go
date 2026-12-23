@@ -20,6 +20,10 @@ func TestCaughtUp(t *testing.T) {
 	if peak, back := caughtUp(at(0, 0, 500, 900, 400, 90, 0), 100); peak.waiting != 900 || !back.Equal(start.Add(5*time.Second)) {
 		t.Errorf("peak %d, back at %s", peak.waiting, back)
 	}
+	// one low reading in the middle of a backlog is not catching up either
+	if peak, back := caughtUp(at(0, 900, 10, 800, 400, 90, 0), 100); peak.waiting != 900 || !back.Equal(start.Add(5*time.Second)) {
+		t.Errorf("peak %d, back at %s", peak.waiting, back)
+	}
 	if peak, back := caughtUp(at(0, 500, 900, 400), 100); peak.waiting != 900 || !back.IsZero() {
 		t.Errorf("peak %d, back at %s, and it never was", peak.waiting, back)
 	}
