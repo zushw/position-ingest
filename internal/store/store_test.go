@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,4 +132,43 @@ func TestCloseDoesNotWaitForAFrozenDatabase(t *testing.T) {
 	case <-time.After(closeTimeout + 2*time.Second):
 		t.Fatal("still closing")
 	}
+}
+
+// Each worker waits for one confirmation before it asks for the next, so one sync of the disk can confirm at most one
+// write of each. More than that, and somebody was told "saved" before it was on the disk.
+//
+// It is what happens to a MongoDB that runs alone and is asked for the majority: it starts the sync and leaves the
+// waiting to the replication, which it does not have. Nothing shows until it dies at the wrong moment.
+func TestConfirmedMeansOnTheDisk(t *testing.T) {
+	s := open(t)
+	syncs := func() int64 {
+		t.Helper()
+		status, err := s.client.Database("admin").RunCommand(t.Context(), bson.D{{Key: "serverStatus", Value: 1}}).Raw()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status.Lookup("wiredTiger", "log", "log sync operations").AsInt64()
+	}
+	const workers = 8
+	var saved atomic.Int64
+	before := syncs()
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Go(func() {
+			for start := time.Now(); time.Since(start) < time.Second; {
+				n := saved.Add(1)
+				p := position.Packet{VehicleID: fmt.Sprintf("w%d-%d", w, n), Positions: []position.Position{{RecordedAt: time.Now().Truncate(time.Millisecond)}}}
+				if err := s.Save(t.Context(), []position.Packet{p}); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	done := syncs() - before + 1 // one may have been under way
+	if saved.Load() > workers*done {
+		t.Errorf("%d saves confirmed by %d syncs of the disk, for %d workers that wait: not all of them waited", saved.Load(), done, workers)
+	}
+	t.Logf("%d saves, %d syncs", saved.Load(), done)
 }
