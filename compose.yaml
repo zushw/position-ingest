@@ -26,8 +26,8 @@ services:
     image: mongo:9.0.9
     hostname: mongo # the set knows its member by this name
     mem_limit: 1536m
-    # A replica set, of one member. Alone, this version confirms writes that it loses when it is killed at that moment,
-    # even asked for the journal: docs/load/durability.md.
+    # A replica set, of one member. Alone and asked for the majority, MongoDB confirms before the write is on the disk:
+    # docs/load/durability.md.
     command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.75", "--oplogSize", "1024"]
     volumes: ["mongo:/data/db"]
     ports: ["127.0.0.1:27017:27017"]

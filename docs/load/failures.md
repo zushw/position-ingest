@@ -29,8 +29,14 @@ Nothing was set aside in any of them.
 - **With the broker away every device is told to try later**, and packets were taken again as soon as it took connections.
 - **Only the death of the receiver leaves requests without an answer**: there is nobody to give one. A device sends again
   what was not confirmed.
-- The 2,048 refusals came in the same instant, one for each connection, while the database was recovering. The database took
-  longer to come back at each of the five kills, from 12 s to 25 s.
+- **The 2,048 refusals are one for each connection.** The computer stood still for some five seconds, and the receiver says
+  "try later" when the broker does not confirm in five. Two things show it: the recovery of MongoDB, under way at that
+  moment, advanced at 38,000 operations a second instead of 47,000 to 94,000; and stopping the broker for a little over five
+  seconds on purpose gives exactly 2,048 refusals. What made the computer stand still is not known, and it did not happen in
+  five more kills. Every run now records the longest pause of the machine and of the disk.
+- **The database took longer to come back at each kill** because it always started from the same point. It writes a complete
+  picture of itself every 60 s, and the kills were 37 s apart: it had 106,000 operations to do again, then 253,000, 399,000,
+  541,000 and 685,000.
 
 ## 10,000 positions a second
 
@@ -42,10 +48,9 @@ Nothing was set aside in any of them.
 growing two minutes after the return, and the broker reached its memory limit twice, which is most of the refusals. Nothing
 was lost, and one device in ten was told to try later.
 
-An earlier version, with MongoDB alone instead of in a replica set and with 13 million positions stored, caught up in 78 s.
-The set writes everything twice, and is there because the lone database lost what it had confirmed
-([`durability.md`](durability.md)). How much of the difference is the set and how much is the size of the database was not
-taken apart. That is for Stages 1.3 and 1.4.
+An earlier version caught up in 78 s, and it was not better: MongoDB was confirming before the disk had the write
+([`durability.md`](durability.md)). What is left to know is how much of the limit is the disk and how much the size of the
+database. That is for Stages 1.3 and 1.4.
 
 ## The queue full
 

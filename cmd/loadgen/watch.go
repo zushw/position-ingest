@@ -82,7 +82,8 @@ func clocks(start time.Time) func() (elapsed, byClock time.Duration) {
 }
 
 // caughtUp finds the longest backlog, and the moment from which fewer than enough messages were waiting for good. A
-// single low reading does not count: the broker sometimes gives one in the middle of a long queue. The time is zero when
+// single low reading does not count: when the queue does not answer in 250 ms, the broker says zero and not that it does
+// not know (rabbit_quorum_queue.erl, stat). The time is zero when
 // the backlog was still there at the last look.
 func caughtUp(samples []sample, enough int) (peak sample, back time.Time) {
 	for i, s := range samples {

@@ -80,8 +80,9 @@ func (s *Store) Close() {
 	_ = s.client.Disconnect(ctx)
 }
 
-// mustBeSet refuses a MongoDB that runs alone. It confirms writes that it loses if it is killed at that moment, and we
-// would have told the queue to forget them. A replica set does not, even with one member.
+// mustBeSet refuses a MongoDB that runs alone. Asked for the majority, MongoDB starts the sync of its journal and does not
+// wait for it: the waiting is left to the replication (write_concern.cpp, waitForWriteConcern). A lone database has no
+// replication, so it confirms before the write is on the disk, and we would tell the queue to forget what may be lost.
 func mustBeSet(ctx context.Context, client *mongo.Client) error {
 	var hello struct {
 		SetName string `bson:"setName"`

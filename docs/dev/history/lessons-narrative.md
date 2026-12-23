@@ -66,3 +66,11 @@ round could not have told the two apart.
 The review showed that a hung broker stopped the receiver for good, and the fix gave each write three seconds. The test had a
 broker that never came back, and passed. Under load, a broker emptying a long queue also stops reading, and the receiver
 dropped four good connections in two minutes. The case that was missing was the ordinary one.
+
+## L7 — it stopped happening, and nobody knew why
+
+With MongoDB as a set nothing was lost in 44 rounds, and the document said "the cause is not known here" as if that were an
+end. Looking for the cause took an hour and changed three things. The defect was not of a version nor of chance: it was what
+the request meant to a database that runs alone. There were two correct ways out and not one, so there was a choice to make.
+And the speed that the set seemed to cost was speed that had never been real. It also gave a test that takes a second, where
+the only one before was to kill the database dozens of times.

@@ -76,6 +76,13 @@ func measure() bool {
 		go func() { watched <- watch(watching, *amqpURL, queue.Positions) }()
 	}
 	go func() { jumped <- worstJump(watching, clocks(time.Now())) }()
+	machine := make(chan [2]worst, 1)
+	go func() {
+		sync, clean := syncTemp()
+		defer clean()
+		pause, disk := watchMachine(watching, sync)
+		machine <- [2]worst{pause, disk}
+	}()
 	p.start = time.Now()
 	results := run(p, int(p.packetRate*duration.Seconds()), *conns, send)
 	sending := time.Since(p.start)
@@ -83,6 +90,8 @@ func measure() bool {
 	samples := <-watched
 	fmt.Printf("asked     %d positions/s, %.0f packets/s, %d per packet, for %s\n", *rate, p.packetRate, *per, *duration)
 	reportAnswers(results, sending)
+	m := <-machine
+	fmt.Printf("machine   stood still for at most %s; slowest sync of the disk %s\n", m[0], m[1])
 	if *calibrate {
 		return true
 	}

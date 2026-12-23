@@ -23,8 +23,8 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 - **At 10,000 positions a second the system does not recover from a minute without the database while the load goes on.**
   Nothing is lost, and one device in ten is told to try later. Stage 1.3 decides whether the target stands.
 - **The memory limit of the broker acts before the limit of the queue.** Both refuse with `503` and lose nothing. Stage 1.4.
-- **MongoDB alone loses what it confirmed when killed, and the cause is not known**: `../load/durability.md`. Avoided, not
-  explained.
+- **The computer stood still for some five seconds at 20:09 of 2026-12-23, and what caused it is not known.** It was outside
+  this system, and gave 2,048 refusals in one run. The runs now record such pauses.
 - **`tools/go-junit.mjs` can hide a test that kills the whole program** when another of the same package was already failing.
   The Go pack of the harness has it fixed; the copy here is to be replaced.
 

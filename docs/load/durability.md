@@ -1,34 +1,67 @@
-# Does MongoDB keep what it confirms?
+# When MongoDB says "saved" and it is not
 
-Measured on 2026-12-23, MongoDB 9.0.9, driver for Go 2.11.0, in Docker on the computer described in
+Measured on 2026-12-23 with MongoDB 9.0.9 and 8.0.40, driver for Go 2.11.0, in Docker on the computer described in
 [`failures.md`](failures.md).
 
-## How the question came up
+## What was seen
 
-Killing the database under load had lost nothing in several runs, and then lost **48 confirmed positions** of 145,000. They
-were one batch, sent within 0.04 s of the death. The processor had been told that they were saved, and had told the queue to
-forget them.
+Killing the database under load lost 48 positions that it had confirmed: one batch, sent within 0.04 s of the death. The
+processor had told the queue to forget them. Taken apart from this system, the same happened with the driver alone.
 
-## The experiment
+## The cause
 
-`sh load/durability.sh` leaves out everything of this system. Four writers insert batches of 50 documents, wait for the
-confirmation of each, and write down what was confirmed. The database is killed with `kill -9` in the middle, started again,
-and asked for each confirmed document.
+A client that asks for the **majority**, on a MongoDB that runs **alone**, is answered before the write is on the disk.
 
-| MongoDB | Asked for | Rounds | With loss | Lost of the confirmed |
-|---|---|---|---|---|
-| alone | majority and journal | 29 | **19** | 7,800 of 893,800 |
-| set of one member | majority | 9 | **0** | 0 of 115,750 |
+1. For a write that wants the journal, MongoDB waits for the journal only when it asks for one server. When it asks for the
+   majority it **starts** the sync and does not wait, because "waiting for replication with j:true already tracks the durable
+   point": [`write_concern.cpp`, lines 394 to 412](https://github.com/mongodb/mongo/blob/r9.0.9/src/mongo/db/write_concern.cpp#L394-L412).
+2. The majority always counts as having others to wait for, whatever the server is:
+   [`write_concern_options.cpp`, line 200](https://github.com/mongodb/mongo/blob/r9.0.9/src/mongo/db/write_concern_options.cpp#L200-L203).
+3. The replication that should do the waiting returns at once when there is no replica set:
+   [`replication_coordinator_impl.cpp`, line 2450](https://github.com/mongodb/mongo/blob/r9.0.9/src/mongo/db/repl/replication_coordinator_impl.cpp#L2448-L2452).
 
-Rounds made by hand before the script, with the same program: alone, 25 with loss in 45; the set, none in 35. What was lost
-had always been confirmed in the last instant before the death.
+So nobody waits. The [documentation](https://www.mongodb.com/docs/manual/reference/write-concern/) says that a lone MongoDB
+confirms these writes from the journal on disk; the code and the measurements say otherwise.
 
-## What is known and what is not
+## How it was proven
 
-- The [documentation](https://www.mongodb.com/docs/manual/reference/write-concern/) says that a MongoDB that runs alone
-  confirms these writes after they are in the journal on disk. That is not what was measured.
-- **The cause is not known here.** It may be of this version, of this way of running it, or of something the experiment does
-  not control. No other version was compared.
-- Zero in 44 rounds is strong evidence and not a proof. With the loss rate of the lone database, 44 rounds without loss would
-  not happen by chance.
-- A `kill -9` ends the program and not the computer. A power cut was not tested.
+**Without killing anything.** A client that waits for each answer gets at most one per sync of the disk. With four of them,
+more than four confirmations per sync means that somebody was answered early.
+
+| MongoDB | Asked for | Confirmations per sync, with 4 clients |
+|---|---|---|
+| 9.0.9 alone | majority and journal | **49** |
+| 8.0.40 alone | majority and journal | **38** |
+| 9.0.9 alone | one server and journal | 2 |
+| 8.0.40 alone | one server and journal | 2 |
+| 9.0.9 set of one member | majority | 2 |
+
+**In the journal itself.** Between the death and the return, none of the 123 lost documents was in the journal files, and 60 of
+60 documents that were kept were found there.
+
+**By a prediction that only this cause makes.** On a lone MongoDB, asking for what looks like less (one server) should lose
+nothing, and asking for more (the majority) should lose. Killed while writing:
+
+| MongoDB alone | Rounds | With loss |
+|---|---|---|
+| 9.0.9, one server and journal | 28 | **0** |
+| 8.0.40, majority and journal | 28 | **24** |
+
+`sh load/durability.sh` repeats the comparison between a lone database and the set, and
+`TestConfirmedMeansOnTheDisk` in `internal/store/store_test.go` holds it in the suite by counting syncs.
+
+## The two ways out, and what they cost
+
+Batches of 500 with a unique index, from four clients, average of three runs of 8 s:
+
+| | Positions a second | |
+|---|---|---|
+| alone, majority | 146,000 | does not wait for the disk |
+| alone, one server and journal | 98,000 | correct |
+| set of one member, majority | 86,000 | correct |
+
+Most of the difference is waiting for the disk, which is the work that was being skipped. The set was chosen: it is how
+MongoDB is run in production, and the same request stays right if more members come. Asking for one server is right only
+while there is one.
+
+**Not tested:** a power cut. A `kill -9` ends the program and not the computer.

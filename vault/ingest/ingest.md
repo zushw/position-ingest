@@ -37,7 +37,9 @@ One message in the queue is one packet, with 1 to 100 positions.
   came back; from the first one on, it refuses everything until the next session declares the queue again.
 - The library puts no limit on a write to the socket, and a stuck write holds the lock that closing needs. `socket.go`
   waits while the broker gives signs of life, because a busy one stops reading on purpose, and gives up when it is silent.
-- MongoDB alone loses what it confirmed if it is killed at that moment, so the store refuses it (ADR 1.2.0003).
+- MongoDB alone, asked for the majority, confirms before the write is on the disk: it leaves the waiting to a replication it
+  does not have. The store refuses it (ADR 1.2.0003, MongoDB runs as a replica set).
+- When the queue does not answer in 250 ms the broker reports zero messages, not an error.
 - On one channel, closing while cancelling hangs for good: each takes the broker's answer to the other. `consume` cancels
   once, and closes after.
 - Deleting the queue loses what is inside it, confirmed or not. To change its limit: stop the receiver, let it
