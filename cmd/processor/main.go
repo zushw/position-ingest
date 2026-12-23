@@ -99,7 +99,7 @@ func run(ctx context.Context) error {
 	log.Printf("processing with %+v", cfg)
 	done := make(chan error, cfg.workers)
 	for i := range cfg.workers {
-		go func() { done <- work(ctx, conn, db, cfg, fmt.Sprintf("worker-%d", i)) }()
+		go func() { done <- work(ctx, conn, queue.Positions, db, cfg, fmt.Sprintf("worker-%d", i)) }()
 	}
 	var errs error
 	for range cfg.workers {
@@ -117,19 +117,19 @@ type item struct {
 }
 
 // work has a channel of its own, so "everything up to this message" means only its own messages.
-func work(ctx context.Context, conn *amqp.Connection, db *store.Store, cfg settings, name string) error {
+func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db *store.Store, cfg settings, name string) error {
 	ch, err := conn.Channel()
 	if err != nil {
 		return err
 	}
 	defer ch.Close()
-	if err := queue.Declare(ch); err != nil {
+	if err := queue.Declare(ch, q); err != nil {
 		return err
 	}
 	if err := ch.Qos(cfg.prefetch, 0, false); err != nil {
 		return err
 	}
-	deliveries, err := ch.Consume(queue.Name, name, false, false, false, false, nil)
+	deliveries, err := ch.Consume(q.Name, name, false, false, false, false, nil)
 	if err != nil {
 		return err
 	}

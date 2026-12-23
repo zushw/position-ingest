@@ -83,12 +83,12 @@ services:
     mem_limit: 1g
     environment:
       TEST_MONGO_URI: mongodb://mongo:27017
+      TEST_AMQP_URL: amqp://app:app@rabbitmq:5672/
     volumes:
       - .:/src:ro
       - gocache:/root/.cache
       - gomod:/go/pkg/mod
-    depends_on:
-      mongo: { condition: service_healthy }
+    depends_on: *ready
 
 volumes:
   gocache:

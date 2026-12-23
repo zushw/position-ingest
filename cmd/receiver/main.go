@@ -5,7 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os/signal"
@@ -49,7 +49,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close()
-	pub, err := queue.NewPublisher(conn, config.Int("PUBLISH_CHANNELS", 8))
+	pub, err := queue.NewPublisher(conn, queue.Positions, config.Int("PUBLISH_CHANNELS", 8))
 	if err != nil {
 		return err
 	}
@@ -72,9 +72,9 @@ func run(ctx context.Context) error {
 		return srv.Shutdown(shutdown)
 	case err := <-failed:
 		return err
-	case err := <-conn.NotifyClose(make(chan *amqp.Error, 1)):
-		// Start again with a new connection; whoever got no answer sends again.
-		return errors.Join(errors.New("lost the broker"), err)
+	case err := <-pub.Failed():
+		// Start again with a new connection and the queue declared; whoever got no answer sends again.
+		return fmt.Errorf("lost the broker: %w", err)
 	}
 }
 
