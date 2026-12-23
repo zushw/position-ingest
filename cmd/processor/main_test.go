@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/zushw/position-ingest/internal/position"
+	"github.com/zushw/position-ingest/internal/store"
 )
 
 func TestSettings(t *testing.T) {
@@ -63,4 +65,31 @@ func TestATryUnderWayFinishesAfterTheStop(t *testing.T) {
 			t.Errorf("the batch was given up: %v", err)
 		}
 	})
+}
+
+func TestTheStartWaitsForTheDatabase(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		db := open(t.Context(), func(context.Context) (*store.Store, error) {
+			if time.Since(start) < time.Minute {
+				return nil, errors.New("away")
+			}
+			return &store.Store{}, nil
+		})
+		if db == nil || time.Since(start) < time.Minute {
+			t.Errorf("opened %v after %s", db, time.Since(start))
+		}
+		ctx, stop := context.WithTimeout(t.Context(), time.Minute)
+		defer stop()
+		if db := open(ctx, func(context.Context) (*store.Store, error) { return nil, errors.New("away") }); db != nil {
+			t.Error("a stop while waiting gave a database")
+		}
+	})
+}
+
+func TestAnAddressThatCannotWorkStopsTheStart(t *testing.T) {
+	t.Setenv("MONGO_URI", "mongo:27017")
+	if err := run(t.Context()); err == nil {
+		t.Error("started with an address that is not one")
+	}
 }

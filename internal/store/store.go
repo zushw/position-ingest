@@ -33,6 +33,14 @@ type Store struct {
 	lastPosition bool
 }
 
+// CheckURI refuses an address that could never work, which insisting would only hide.
+func CheckURI(uri string) error {
+	if err := options.Client().ApplyURI(uri).Validate(); err != nil {
+		return fmt.Errorf("address of the database: %w", err)
+	}
+	return nil
+}
+
 // Open connects and makes sure the index exists. With lastPosition false, Save writes only the history.
 func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store, error) {
 	client, err := mongo.Connect(options.Client().ApplyURI(uri).

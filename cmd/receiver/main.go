@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -47,16 +48,28 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	channels := config.Int("PUBLISH_CHANNELS", 8)
+	url, channels := config.String("AMQP_URL", "amqp://app:app@localhost:5672/"), config.Int("PUBLISH_CHANNELS", 8)
 	if channels < 1 {
 		return fmt.Errorf("PUBLISH_CHANNELS is %d, need at least 1", channels)
 	}
+	if err := queue.CheckURL(url); err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp", config.String("ADDR", ":8080"))
+	if err != nil {
+		return err
+	}
+	log.Printf("receiving on %s", listener.Addr())
+	return serve(ctx, listener, url, queue.Positions, channels)
+}
+
+func serve(ctx context.Context, listener net.Listener, url string, q queue.Queue, channels int) error {
 	// The broker outlives the signal to stop: requests already here still wait for its answer.
 	brokerCtx, letGo := context.WithCancel(context.WithoutCancel(ctx))
 	defer letGo()
 	broker, gone := &link{}, make(chan struct{})
 	go func() {
-		broker.keep(brokerCtx, config.String("AMQP_URL", "amqp://app:app@localhost:5672/"), queue.Positions, channels)
+		broker.keep(brokerCtx, url, q, channels)
 		close(gone)
 	}()
 
@@ -64,11 +77,10 @@ func run(ctx context.Context) error {
 	mux.HandleFunc("POST /v1/positions", receive(broker))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.Handle("GET /metrics", promhttp.Handler())
-	srv := &http.Server{Addr: config.String("ADDR", ":8080"), Handler: mux, ReadTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: mux, ReadTimeout: 10 * time.Second}
 
 	failed := make(chan error, 1)
-	go func() { failed <- srv.ListenAndServe() }()
-	log.Printf("receiving on %s", srv.Addr)
+	go func() { failed <- srv.Serve(listener) }()
 
 	select {
 	case <-ctx.Done():

@@ -45,9 +45,6 @@ services:
       MONGO_URI: mongodb://mongo:27017
       GOMEMLIMIT: 200MiB
     ports: ["127.0.0.1:8090:8080"]
-    depends_on: &ready
-      rabbitmq: { condition: service_healthy }
-      mongo: { condition: service_healthy }
 
   processor:
     image: position-ingest
@@ -62,9 +59,8 @@ services:
       PREFETCH: ${PREFETCH:-1000}
       LAST_POSITION: ${LAST_POSITION:-true}
     ports: ["127.0.0.1:8091:8080"]
-    depends_on:
-      <<: *ready
-      receiver: { condition: service_started } # it builds the image
+    # Neither waits for the broker or the database: both know how to start without them.
+    depends_on: [receiver] # it builds the image
 
   # docker compose run --rm loadgen -rate 10000 -duration 15s
   # It runs in here because Docker's port forwarding on Windows drops connections long before the
@@ -90,7 +86,9 @@ services:
       - .:/src:ro
       - gocache:/root/.cache
       - gomod:/go/pkg/mod
-    depends_on: *ready
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      mongo: { condition: service_healthy }
 
 volumes:
   gocache:

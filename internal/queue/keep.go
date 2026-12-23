@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net"
 	"time"
@@ -39,6 +40,14 @@ func dialBroker(network, address string) (net.Conn, error) {
 		return nil, err
 	}
 	return socket{conn}, nil
+}
+
+// CheckURL refuses an address that could never work, which insisting would only hide.
+func CheckURL(url string) error {
+	if _, err := amqp.ParseURI(url); err != nil {
+		return fmt.Errorf("address of the broker: %w", err)
+	}
+	return nil
 }
 
 // Keep runs session with a connection to the broker, and with a new one each time session returns an error, until ctx

@@ -99,27 +99,42 @@ func run(ctx context.Context) error {
 	if err := cfg.check(); err != nil {
 		return err
 	}
+	mongoURI, amqpURL := config.String("MONGO_URI", "mongodb://localhost:27017"), config.String("AMQP_URL", "amqp://app:app@localhost:5672/")
+	if err := errors.Join(store.CheckURI(mongoURI), queue.CheckURL(amqpURL)); err != nil {
+		return err
+	}
 	instance.Set(float64(rand.Uint32()))
 	http.Handle("GET /metrics", promhttp.Handler())
 	go func() { log.Print(http.ListenAndServe(config.String("ADDR", ":8080"), nil)) }()
 
-	var db *store.Store
-	err := retry.Do(ctx, func(ctx context.Context) (err error) {
-		db, err = store.Open(ctx, config.String("MONGO_URI", "mongodb://localhost:27017"),
-			config.String("MONGO_DATABASE", "positions"), config.Bool("LAST_POSITION", true))
-		return err
-	}, func(err error, pause time.Duration) {
-		log.Printf("the database is away, next try in %s: %v", pause.Round(time.Millisecond), err)
+	db := open(ctx, func(ctx context.Context) (*store.Store, error) {
+		return store.Open(ctx, mongoURI, config.String("MONGO_DATABASE", "positions"), config.Bool("LAST_POSITION", true))
 	})
-	if err != nil {
+	if db == nil {
 		return nil // asked to stop while waiting
 	}
 	defer db.Close()
+
 	log.Printf("processing with %+v", cfg)
-	queue.Keep(ctx, config.String("AMQP_URL", "amqp://app:app@localhost:5672/"), func(ctx context.Context, conn *amqp.Connection) error {
+	queue.Keep(ctx, amqpURL, func(ctx context.Context, conn *amqp.Connection) error {
 		return process(ctx, conn, queue.Positions, db, cfg)
 	})
 	return nil
+}
+
+// open insists until connect works, and returns nil only when ctx ends first.
+func open(ctx context.Context, connect func(context.Context) (*store.Store, error)) *store.Store {
+	var db *store.Store
+	err := retry.Do(ctx, func(ctx context.Context) (err error) {
+		db, err = connect(ctx)
+		return err
+	}, func(err error, pause time.Duration) {
+		log.Printf("no database, next try in %s: %v", pause.Round(time.Millisecond), err)
+	})
+	if err != nil {
+		return nil
+	}
+	return db
 }
 
 // process runs the workers over one connection. It returns nil when ctx ends, and an error when the connection is no

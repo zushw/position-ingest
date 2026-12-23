@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -71,7 +73,7 @@ func TestWithoutABrokerTheDeviceIsToldToTryLater(t *testing.T) {
 		l.keep(ctx, broker.URL, q, 2)
 		close(ended)
 	}()
-	becomes(http.StatusAccepted, 5*time.Second)
+	becomes(http.StatusAccepted, 30*time.Second) // creating a queue is slow when the disk is
 	broker.Cut()
 	becomes(http.StatusServiceUnavailable, time.Second)
 	broker.Restore()
@@ -104,7 +106,7 @@ func TestAStuckConnectionIsReplacedUnderLoad(t *testing.T) {
 		return l.Publish(ctx, body)
 	}
 	for start := time.Now(); send() != nil; time.Sleep(10 * time.Millisecond) {
-		if time.Since(start) > 5*time.Second {
+		if time.Since(start) > 30*time.Second {
 			t.Fatal("never connected")
 		}
 	}
@@ -130,5 +132,58 @@ func TestAStuckConnectionIsReplacedUnderLoad(t *testing.T) {
 	case <-ended:
 	case <-time.After(5 * time.Second):
 		t.Fatal("did not stop")
+	}
+}
+
+// The body is still arriving when the process is asked to stop. The device that is sending it gets a real answer.
+func TestARequestUnderWayIsAnsweredAfterTheStop(t *testing.T) {
+	address, q := newQueue(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, listener, address, q, 2) }()
+	target := "http://" + listener.Addr().String() + "/v1/positions"
+	for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+		last := ""
+		res, err := http.Post(target, "application/json", strings.NewReader(valid()))
+		if err == nil {
+			_ = res.Body.Close()
+			if res.StatusCode == http.StatusAccepted {
+				break
+			}
+			last = res.Status
+		}
+		if time.Since(start) > 30*time.Second { // creating a queue is slow when the disk is
+			t.Fatalf("never took a packet: %s %v", last, err)
+		}
+	}
+
+	body, send := io.Pipe()
+	answer := make(chan int, 1)
+	go func() {
+		res, err := http.Post(target, "application/json", body)
+		if err != nil {
+			answer <- 0
+			return
+		}
+		_ = res.Body.Close()
+		answer <- res.StatusCode
+	}()
+	packet := valid()
+	_, _ = io.WriteString(send, packet[:20])
+	time.Sleep(100 * time.Millisecond) // the request is in the handler
+	stop()
+	time.Sleep(300 * time.Millisecond)
+	_, _ = io.WriteString(send, packet[20:])
+	_ = send.Close()
+	if got := <-answer; got != http.StatusAccepted {
+		t.Errorf("answer %d, want 202", got)
+	}
+	if err := <-served; err != nil {
+		t.Errorf("stopped with %v", err)
 	}
 }

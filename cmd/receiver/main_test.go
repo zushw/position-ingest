@@ -67,6 +67,9 @@ func TestRefusedDevicesAreNotToldToComeBackTogether(t *testing.T) {
 		}
 		told[seconds]++
 	}
+	if len(told) != 26 {
+		t.Errorf("2600 devices were spread over %d different seconds, want the 26 from 5 to 30", len(told))
+	}
 	for seconds, devices := range told {
 		if devices > 200 { // 100 each if they were spread perfectly
 			t.Errorf("%d of 2600 were told to come back in %d s", devices, seconds)
