@@ -97,6 +97,10 @@
     "PROJETO.md": {
       "type": "record",
       "reason": "the proposal the owner approved, in Portuguese; the roadmap and the rules carry the present"
+    },
+    "docs/load/": {
+      "type": "measurement",
+      "reason": "a dated measurement of one commit on one machine; it is taken again, not refreshed"
     }
   },
   "knownDeadCitations": {}

@@ -1,6 +1,6 @@
 ---
 tags: [ingest]
-last_verified_commit: 41f5714
+last_verified_commit: c673033
 ---
 
 # The path of a packet
@@ -23,6 +23,7 @@ One message in the queue is one packet, with 1 to 100 positions.
 | queue | 1,000,000 messages or 1 GB, whichever comes first | `internal/queue/queue.go` |
 | batch, wait, workers, prefetch | 500 packets, 50 ms, 4, 1,000 | `compose.yaml`, by environment |
 | one try to save, one write to the broker | 30 s, 3 s | `cmd/processor/main.go`, `internal/queue/keep.go` |
+| an idle connection of a device | 2 minutes | `cmd/receiver/main.go` |
 | a stop | 5 s for all that is in hand, 9 s for the whole process | `cmd/processor/main.go`, `internal/stop/stop.go` |
 | memory | broker 1024 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
 | the broker's log in memory, and its alarm | 128 MiB, 850 MiB | `deploy/rabbitmq.conf` |

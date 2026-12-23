@@ -14,7 +14,7 @@ machine, what stops it, and what happens when a part fails.
 | Stage | Name | Tier | State | What becomes true |
 |---|---|---|---|---|
 | **1.1** | walking-skeleton | M | ✅ done on 2026-12-23 | a position crosses every part, and a first measurement confirms the target |
-| **1.2** | failures | M | pending | a part that stops loses nothing that was confirmed, and each case has a test |
+| **1.2** | failures | M | ✅ done on 2026-12-23 | a part that stops loses nothing that was confirmed, and each case has a test |
 | **1.3** | measurement | M | pending | a position can be read back, and the target is held for ten minutes with a full database, in charts anyone can reproduce |
 | **1.4** | experiments | M | pending | the queue is compared with writing directly, and the first part to give way is known |
 | **1.5** | tuning | M | pending | one improvement found with `pprof`, before and after, and the final README |

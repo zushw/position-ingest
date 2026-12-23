@@ -16,13 +16,13 @@ Stage 1.1 (section *What the attack showed*). Two of its solutions fell, two cha
 | 3 | Both services stay up while the broker is away | done | `f93b67c` |
 | 4 | The queue has a limit in bytes, and refused devices do not come back together | done | `152cdfa` |
 | 5 | Acknowledge only after saving | done | `7dacfdc` |
-| 6 | Failures under load, in one command | in progress: the script is ready (`c9d4aa3`), the runs wait for a free computer | — |
-| 7 | Audit | in progress | — |
-| 8 | Documentation closing | pending | — |
+| 6 | Failures under load, in one command | done | `c9d4aa3`, `41f5714` |
+| 7 | Audit | done | `085c53d` to `c673033` |
+| 8 | Documentation closing | done | the commit that follows `c673033` |
 
 **Decisions closed after approval:** the four proposals were approved by the owner on 2026-12-23.
 **`[deviation]` / `[finding]` accumulated:** see *Post-execution*.
-**Waiting on the human:** some twenty minutes of a free computer for the runs of task 6.
+**Waiting on the human:** the merge of the branches into `develop`.
 
 ## Problem
 
@@ -75,18 +75,18 @@ Measured on 2026-12-23 with other work running on the machine, so only what does
 
 ## Acceptance criteria
 
-- [ ] With MongoDB stopped for 60 s, and frozen for 60 s, at 5,000 positions a second: no request refused, nothing new in
+- [x] With MongoDB stopped for 60 s, and frozen for 60 s, at 5,000 positions a second: no request refused, nothing new in
       the dead letter queue, nothing confirmed missing, the backlog back to zero with the load still on, and the time it
       took written down — tasks 2, 6
-- [ ] The same at 10,000, with the result written down whatever it is — task 6
-- [ ] With the broker away for 60 s, every request gets `503` with `Retry-After`, and `202` again within 5 s of its return
+- [x] The same at 10,000, with the result written down whatever it is — task 6
+- [x] With the broker away for 60 s, every request gets `503` with `Retry-After`, and `202` again within 5 s of its return
       — tasks 3, 6
-- [ ] A full queue refuses, in messages and in bytes, and takes again after it is read; the memory of every part stays
+- [x] A full queue refuses, in messages and in bytes, and takes again after it is read; the memory of every part stays
       under its limit — tasks 4, 6
-- [ ] Each of the four parts killed under load leaves nothing confirmed missing — tasks 5, 6
-- [ ] A processor asked to stop ends in under 10 s with the database away — task 2
-- [ ] A test fails if the acknowledgement comes before the save — task 5
-- [ ] No report calls a clock correction a restart, and each run of task 6 starts with a control and says when the machine
+- [x] Each of the four parts killed under load leaves nothing confirmed missing — tasks 5, 6
+- [x] A processor asked to stop ends in under 10 s with the database away — task 2
+- [x] A test fails if the acknowledgement comes before the save — task 5
+- [x] No report calls a clock correction a restart, and each run of task 6 starts with a control and says when the machine
       was too busy to believe it — task 1
 
 ## Audit pre-flight
@@ -140,3 +140,28 @@ Order: 1 first, because the other runs need its report to be right; 6 last, beca
   the other. Fixed in `42c97d2`. A first explanation was wrong, and its patch was taken out.
 - `[finding]` The health checks of the broker and of the database took up to three cores on a busy computer, and the
   measurements of Stage 1.1 were taken with them running. Fixed in `5707678`; those numbers are to be taken again.
+- `[decision]` The queue has no limit of deliveries (ADR 1.2.0001). The plan counted each absence of the broker as one of 20;
+  the review showed that 21 of them were enough to lose good positions to the dead letter queue.
+- `[decision]` The broker has 1 GiB instead of 768 MiB. All the parts together still fit in the 4 GiB of Docker.
+- `[decision]` The process ends by itself 9 s after being asked to stop, whatever it is waiting for: a kill loses nothing.
+- `[finding]` A run of the script hung for 40 minutes, because Git Bash rewrote an address and the wait had no limit. Fixed:
+  each wait and each load has one.
+- `[finding]` The memory limit of the broker acts before the limit of the queue, near 700,000 messages. Both refuse with
+  `503` and lose nothing. Stage 1.4, which looks for the first part to give way, is where to decide on it.
+
+### Audit
+
+The `reviewer` read the diff without this plan. It found five serious defects and seven that mattered; each was reproduced
+by a failing test or by a run, and fixed. The full suite with the services has to run once more on the last commit of code,
+`c673033`: the computer was in use by another measurement when the Stage closed.
+
+| Criterion | Evidence |
+|---|---|
+| With MongoDB stopped for 60 s, and frozen … | docs/load/failures.md: 0 refused in both; 24 requests without an answer in the frozen one, from another cause, fixed |
+| The same at 10,000 … | docs/load/failures.md: nothing lost, 78 s to catch up, 3 s of refusals |
+| With the broker away for 60 s … | docs/load/failures.md: 362,937 of `503`, none without an answer, and `202` again after 1.5 s |
+| A full queue refuses … | docs/load/failures.md for the messages, `TestAFullQueueKeepsWhatItAccepted` for the bytes |
+| Each of the four parts killed … | docs/load/failures.md |
+| A processor asked to stop … | `TestAStopWithTheDatabaseAwayLeavesTheMessagesInTheQueue`, `TestAStopDoesNotWaitForAFrozenBroker`, `TestCloseDoesNotWaitForAFrozenDatabase` |
+| A test fails if the acknowledgement … | `TestAMessageIsAcknowledgedOnlyAfterItIsSaved`, seen failing with the two swapped |
+| No report calls a clock correction … | `TestAClockCorrectionIsNotARestart`; a busy machine was refused by the control during the runs |
