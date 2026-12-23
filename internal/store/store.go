@@ -48,6 +48,7 @@ func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store,
 		Options: options.Index().SetUnique(true),
 	})
 	if err != nil {
+		_ = client.Disconnect(ctx)
 		return nil, fmt.Errorf("create index: %w", err)
 	}
 	return s, nil

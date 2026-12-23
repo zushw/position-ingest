@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"github.com/zushw/position-ingest/internal/position"
 	"github.com/zushw/position-ingest/internal/queue"
 	"github.com/zushw/position-ingest/internal/store"
 )
@@ -48,8 +51,7 @@ func TestWhatCannotBeReadIsSetAsideAndTheRestIsSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good := fmt.Sprintf(`{"vehicle_id":"good","received_at":%q,"positions":[{"recorded_at":"2026-12-23T12:00:00Z","lat":1,"lon":2}]}`,
-		time.Now().Format(time.RFC3339Nano))
+	good := message("good")
 	bad := []string{"not json", "{}", "null", `{"vehicle":"abc","pos":[1]}`}
 	for _, body := range append(bad, good) {
 		if err := p.Publish(t.Context(), []byte(body)); err != nil {
@@ -89,4 +91,110 @@ func TestWhatCannotBeReadIsSetAsideAndTheRestIsSaved(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Errorf("worker stopped with %v", err)
 	}
+}
+
+func message(vehicle string) string {
+	return fmt.Sprintf(`{"vehicle_id":%q,"received_at":%q,"positions":[{"recorded_at":"2026-12-23T12:00:00Z","lat":1,"lon":2}]}`,
+		vehicle, time.Now().Format(time.RFC3339Nano))
+}
+
+// saverFunc is a database that does what the test says.
+type saverFunc func(ctx context.Context, packets []position.Packet) error
+
+func (f saverFunc) Save(ctx context.Context, packets []position.Packet) error { return f(ctx, packets) }
+
+func publish(t *testing.T, conn *amqp.Connection, q queue.Queue, count int) {
+	t.Helper()
+	p, err := queue.NewPublisher(conn, q, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range count {
+		if err := p.Publish(t.Context(), []byte(message(fmt.Sprintf("v%03d", i)))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// waiting says how many messages are ready to be delivered.
+func waiting(t *testing.T, conn *amqp.Connection, name string) int {
+	t.Helper()
+	ch, err := conn.Channel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ch.Close()
+	state, err := ch.QueueDeclarePassive(name, true, false, false, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state.Messages
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("still not true after 10 s: %s", what)
+		}
+	}
+}
+
+func TestADatabaseThatComesBackGetsEverything(t *testing.T) {
+	conn, q, db := services(t)
+	publish(t, conn, q, 20)
+	var tries atomic.Int32
+	flaky := saverFunc(func(ctx context.Context, packets []position.Packet) error {
+		if tries.Add(1) <= 4 {
+			return errors.New("the database is away")
+		}
+		return db.Save(ctx, packets)
+	})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- work(ctx, conn, q, flaky, settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond}, "worker")
+	}()
+
+	eventually(t, "20 positions saved", func() bool {
+		n, err := db.CountPrefix(t.Context(), "v")
+		return err == nil && n == 20
+	})
+	stop()
+	if err := <-done; err != nil {
+		t.Errorf("worker stopped with %v", err)
+	}
+	if n := waiting(t, conn, q.Dead()); n != 0 {
+		t.Errorf("%d good messages were set aside", n)
+	}
+}
+
+func TestAStopWithTheDatabaseAwayLeavesTheMessagesInTheQueue(t *testing.T) {
+	conn, q, _ := services(t)
+	publish(t, conn, q, 20)
+	tried := make(chan struct{}, 100)
+	away := saverFunc(func(context.Context, []position.Packet) error {
+		tried <- struct{}{}
+		return errors.New("the database is away")
+	})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- work(ctx, conn, q, away, settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond}, "worker")
+	}()
+	for range 5 { // by the fifth try the pause is long
+		<-tried
+	}
+	stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("worker stopped with %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the worker did not stop")
+	}
+	eventually(t, "20 messages back in the queue", func() bool { return waiting(t, conn, q.Name) == 20 })
 }

@@ -22,10 +22,17 @@ import (
 	"github.com/zushw/position-ingest/internal/config"
 	"github.com/zushw/position-ingest/internal/position"
 	"github.com/zushw/position-ingest/internal/queue"
+	"github.com/zushw/position-ingest/internal/retry"
 	"github.com/zushw/position-ingest/internal/store"
 )
 
-const saveTimeout = 30 * time.Second
+const (
+	// saveTimeout is long on purpose: the driver uses it to wait for a database that is away, and a batch may hold
+	// 50,000 positions. A short one could give up on a slow database again and again, and never finish.
+	saveTimeout = 30 * time.Second
+	// stopGrace is how long a try may still take after a stop. Docker kills what has not ended in 10 s.
+	stopGrace = 5 * time.Second
+)
 
 var (
 	instance = promauto.NewGauge(prometheus.GaugeOpts{
@@ -40,6 +47,12 @@ var (
 	})
 	setAside = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "processor_messages_set_aside_total", Help: "Messages sent to the dead letter queue.",
+	})
+	saveFailures = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "processor_save_failures_total", Help: "Tries to save a batch that failed.",
+	})
+	lastSave = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "processor_last_save_timestamp_seconds", Help: "When a batch was last saved.",
 	})
 	batchSize = promauto.NewHistogram(prometheus.HistogramOpts{
 		Name: "processor_batch_packets", Help: "Packets per batch.",
@@ -87,10 +100,20 @@ func run(ctx context.Context) error {
 	if err := cfg.check(); err != nil {
 		return err
 	}
-	db, err := store.Open(ctx, config.String("MONGO_URI", "mongodb://localhost:27017"),
-		config.String("MONGO_DATABASE", "positions"), config.Bool("LAST_POSITION", true))
-	if err != nil {
+	instance.Set(float64(rand.Uint32()))
+	http.Handle("GET /metrics", promhttp.Handler())
+	go func() { log.Print(http.ListenAndServe(config.String("ADDR", ":8080"), nil)) }()
+
+	var db *store.Store
+	err := retry.Do(ctx, func(ctx context.Context) (err error) {
+		db, err = store.Open(ctx, config.String("MONGO_URI", "mongodb://localhost:27017"),
+			config.String("MONGO_DATABASE", "positions"), config.Bool("LAST_POSITION", true))
 		return err
+	}, func(err error, pause time.Duration) {
+		log.Printf("the database is away, next try in %s: %v", pause.Round(time.Millisecond), err)
+	})
+	if err != nil {
+		return nil // asked to stop while waiting
 	}
 	defer db.Close(context.Background())
 	conn, err := amqp.Dial(config.String("AMQP_URL", "amqp://app:app@localhost:5672/"))
@@ -98,10 +121,6 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close()
-
-	instance.Set(float64(rand.Uint32()))
-	http.Handle("GET /metrics", promhttp.Handler())
-	go func() { log.Print(http.ListenAndServe(config.String("ADDR", ":8080"), nil)) }()
 
 	log.Printf("processing with %+v", cfg)
 	done := make(chan error, cfg.workers)
@@ -118,13 +137,18 @@ func run(ctx context.Context) error {
 	return errs
 }
 
+// saver is the database, seen from here.
+type saver interface {
+	Save(ctx context.Context, packets []position.Packet) error
+}
+
 type item struct {
 	tag    uint64
 	packet position.Packet
 }
 
 // work has a channel of its own, so "everything up to this message" means only its own messages.
-func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db *store.Store, cfg settings, name string) error {
+func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db saver, cfg settings, name string) error {
 	ch, err := conn.Channel()
 	if err != nil {
 		return err
@@ -141,8 +165,18 @@ func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db *store.S
 		return err
 	}
 	// On shutdown, ask for no more messages; the ones already here are still saved.
-	stop := context.AfterFunc(ctx, func() { _ = ch.Cancel(name, false) })
-	defer stop()
+	cancelled := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = ch.Cancel(name, false)
+		close(cancelled)
+	})
+	// Closing the channel while it is being cancelled hangs: each asks the broker a question, and the library gives
+	// the first answer to either of them.
+	defer func() {
+		if !stop() {
+			<-cancelled
+		}
+	}()
 
 	items := make(chan item)
 	decodeErr := make(chan error, 1)
@@ -175,12 +209,16 @@ func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db *store.S
 		for _, it := range group {
 			packets = append(packets, it.packet)
 		}
-		if err := save(db, packets); err != nil {
+		if err := save(ctx, db, packets); err != nil {
 			return err
 		}
 		return ch.Ack(group[len(group)-1].tag, true)
 	})
 	close(failed)
+	if err != nil && ctx.Err() != nil {
+		log.Printf("%s: stopped with a batch not saved, which goes back to the queue", name)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -203,16 +241,24 @@ func decode(body []byte) (position.Packet, error) {
 	return p, err
 }
 
-func save(db *store.Store, packets []position.Packet) error {
-	// Not tied to the shutdown signal: a batch that started is allowed to finish.
-	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
-	defer cancel()
-	start := time.Now()
-	if err := db.Save(ctx, packets); err != nil {
+// save insists until the database has the packets. It gives up only when ctx ends, and a try already under way then
+// still has stopGrace to finish.
+func save(ctx context.Context, db saver, packets []position.Packet) error {
+	var took time.Duration
+	err := retry.Do(ctx, func(ctx context.Context) error {
+		start := time.Now()
+		defer func() { took = time.Since(start) }()
+		return try(ctx, db, packets)
+	}, func(err error, pause time.Duration) {
+		saveFailures.Inc()
+		log.Printf("could not save %d packets, next try in %s: %.300s", len(packets), pause.Round(time.Millisecond), err)
+	})
+	if err != nil {
 		return err
 	}
 	now := time.Now()
-	saveTime.Observe(now.Sub(start).Seconds())
+	lastSave.SetToCurrentTime()
+	saveTime.Observe(took.Seconds())
 	batchSize.Observe(float64(len(packets)))
 	n := 0
 	for _, p := range packets {
@@ -221,4 +267,12 @@ func save(db *store.Store, packets []position.Packet) error {
 	}
 	saved.Add(float64(n))
 	return nil
+}
+
+func try(ctx context.Context, db saver, packets []position.Packet) error {
+	own, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(stopGrace, cancel) })
+	defer stop()
+	return db.Save(own, packets)
 }
