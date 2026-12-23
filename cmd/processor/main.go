@@ -16,9 +16,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	amqp "github.com/rabbitmq/amqp091-go"
 
-	"github.com/zushw/position-ingest/internal/batch"
 	"github.com/zushw/position-ingest/internal/config"
-	"github.com/zushw/position-ingest/internal/position"
 	"github.com/zushw/position-ingest/internal/queue"
 	"github.com/zushw/position-ingest/internal/retry"
 	"github.com/zushw/position-ingest/internal/stop"
@@ -139,10 +137,10 @@ func open(ctx context.Context, connect func(context.Context) (*store.Store, erro
 
 // process runs the workers over one connection. It returns nil when ctx ends, and an error when the connection is no
 // longer good.
-func process(ctx context.Context, conn *amqp.Connection, q queue.Queue, db saver, cfg settings) error {
+func process(ctx context.Context, conn *amqp.Connection, q queue.Queue, db database, cfg settings) error {
 	session, end := context.WithCancel(ctx)
 	defer end()
-	// Without the connection, a worker insisting with the database holds a batch it can no longer acknowledge.
+	// A worker waiting for the database would not notice by itself that its connection is gone.
 	closed := conn.NotifyClose(make(chan *amqp.Error, 1))
 	go func() {
 		<-closed
@@ -181,139 +179,4 @@ func after(ctx context.Context, wait time.Duration) (context.Context, context.Ca
 	later, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	context.AfterFunc(ctx, func() { time.AfterFunc(wait, cancel) })
 	return later, cancel
-}
-
-// saver is the database, seen from here.
-type saver interface {
-	Save(ctx context.Context, packets []position.Packet) error
-}
-
-type item struct {
-	tag    uint64
-	packet position.Packet
-}
-
-// work takes messages until ctx ends, and finishes with the ones it has until over does. It has a channel of its own, so
-// "everything up to this message" means only its own messages.
-func work(ctx, over context.Context, conn *amqp.Connection, q queue.Queue, db saver, cfg settings, name string) error {
-	ch, err := conn.Channel()
-	if err != nil {
-		return err
-	}
-	defer ch.Close()
-	if err := queue.Declare(ch, q); err != nil {
-		return err
-	}
-	if err := ch.Qos(cfg.prefetch, 0, false); err != nil {
-		return err
-	}
-	deliveries, err := ch.Consume(q.Name, name, false, false, false, false, nil)
-	if err != nil {
-		return err
-	}
-	// On shutdown, ask for no more messages; the ones already here are still saved.
-	cancelled := make(chan struct{})
-	keep := context.AfterFunc(ctx, func() {
-		_ = ch.Cancel(name, false)
-		close(cancelled)
-	})
-	// Closing the channel while it is being cancelled hangs: each asks the broker a question, and the library gives
-	// the first answer to either of them.
-	defer func() {
-		if !keep() {
-			<-cancelled
-		}
-	}()
-
-	items := make(chan item)
-	decodeErr := make(chan error, 1)
-	failed := make(chan struct{})
-	go func() {
-		defer close(items)
-		for d := range deliveries {
-			p, err := decode(d.Body)
-			if err != nil {
-				// It will never be readable: send it to the dead letter queue and go on.
-				log.Printf("set a message aside: %v", err)
-				setAside.Inc()
-				if err := d.Reject(false); err != nil {
-					decodeErr <- err
-					return
-				}
-				continue
-			}
-			select {
-			case items <- item{d.DeliveryTag, p}:
-			case <-failed:
-				return
-			}
-		}
-	}()
-
-	packets := make([]position.Packet, 0, cfg.batch)
-	err = batch.Run(items, cfg.batch, cfg.wait, func(group []item) error {
-		packets = packets[:0]
-		for _, it := range group {
-			packets = append(packets, it.packet)
-		}
-		if err := save(ctx, over, db, packets); err != nil {
-			return err
-		}
-		return ch.Ack(group[len(group)-1].tag, true)
-	})
-	close(failed)
-	if err != nil && ctx.Err() != nil {
-		log.Printf("%s: stopped with a batch not saved, which goes back to the queue", name)
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	select {
-	case err := <-decodeErr:
-		return err
-	default:
-	}
-	if ctx.Err() == nil {
-		return errors.New("lost the broker")
-	}
-	return nil
-}
-
-func decode(body []byte) (position.Packet, error) {
-	p, err := position.Decode(body)
-	if err == nil && p.ReceivedAt.IsZero() {
-		err = errors.New("it did not come from the receiver")
-	}
-	return p, err
-}
-
-// save insists until the database has the packets. When ctx ends it tries no more, and a try already under way has until
-// over to finish.
-func save(ctx, over context.Context, db saver, packets []position.Packet) error {
-	var took time.Duration
-	err := retry.Do(ctx, func(context.Context) error {
-		start := time.Now()
-		defer func() { took = time.Since(start) }()
-		try, cancel := context.WithTimeout(over, saveTimeout)
-		defer cancel()
-		return db.Save(try, packets)
-	}, func(err error, pause time.Duration) {
-		saveFailures.Inc()
-		log.Printf("could not save %d packets, next try in %s: %.300s", len(packets), pause.Round(time.Millisecond), err)
-	})
-	if err != nil {
-		return err
-	}
-	now := time.Now()
-	lastSave.SetToCurrentTime()
-	saveTime.Observe(took.Seconds())
-	batchSize.Observe(float64(len(packets)))
-	n := 0
-	for _, p := range packets {
-		delay.Observe(now.Sub(p.ReceivedAt).Seconds())
-		n += len(p.Positions)
-	}
-	saved.Add(float64(n))
-	return nil
 }

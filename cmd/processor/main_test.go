@@ -44,7 +44,7 @@ func TestAStopDoesNotWaitForAFrozenDatabase(t *testing.T) {
 		}()
 		over, giveUp := after(ctx, stopGrace)
 		defer giveUp()
-		err := save(ctx, over, frozen, []position.Packet{{VehicleID: "v"}})
+		err := insist(ctx, over, frozen, []position.Packet{{VehicleID: "v"}})
 		if took := time.Since(stopped); err == nil || took != stopGrace {
 			t.Errorf("ended %s after the stop with %v, want %s", took, err, stopGrace)
 		}
@@ -61,7 +61,7 @@ func TestATryUnderWayFinishesAfterTheStop(t *testing.T) {
 		})
 		over, giveUp := after(ctx, stopGrace)
 		defer giveUp()
-		if err := save(ctx, over, slow, []position.Packet{{VehicleID: "v"}}); err != nil {
+		if err := insist(ctx, over, slow, []position.Packet{{VehicleID: "v"}}); err != nil {
 			t.Errorf("the batch was given up: %v", err)
 		}
 	})

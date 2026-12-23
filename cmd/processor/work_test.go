@@ -104,6 +104,20 @@ type saverFunc func(ctx context.Context, packets []position.Packet) error
 
 func (f saverFunc) Save(ctx context.Context, packets []position.Packet) error { return f(ctx, packets) }
 
+func (f saverFunc) Ready(context.Context) error { return nil }
+
+// silent is a database that does not even answer.
+type silent struct{ asked chan struct{} }
+
+func (s silent) Ready(context.Context) error {
+	s.asked <- struct{}{}
+	return errors.New("no answer")
+}
+
+func (s silent) Save(context.Context, []position.Packet) error {
+	panic("nobody should save without asking first")
+}
+
 func publish(t *testing.T, conn *amqp.Connection, q queue.Queue, count int) {
 	t.Helper()
 	p, err := queue.NewPublisher(conn, q, 1)
@@ -300,37 +314,84 @@ func TestABatchSavedTwiceIsThereOnce(t *testing.T) {
 	}
 }
 
-// The broker gives up on a message after 20 failed deliveries unless told otherwise, and a session that ends with a batch
-// in hand is one for each of its messages.
-func TestManySessionsWithTheDatabaseAwaySetNothingAside(t *testing.T) {
+// The broker counts a failed delivery for every message in hand when a connection is lost, and gives up on a message after
+// 20. With the database away the fault is not of the messages, so there must be none in hand.
+func TestLostConnectionsWithTheDatabaseAwaySetNothingAside(t *testing.T) {
+	for name, away := range map[string]func(tried chan struct{}) database{
+		"it does not answer": func(tried chan struct{}) database { return silent{tried} },
+		"it answers and does not save": func(tried chan struct{}) database {
+			return saverFunc(func(context.Context, []position.Packet) error {
+				tried <- struct{}{}
+				return errors.New("no space left")
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn, q, _ := services(t)
+			publish(t, conn, q, 20)
+			for session := range 25 {
+				broker := brokertest.NewProxy(t, os.Getenv("TEST_AMQP_URL"))
+				own, err := amqp.Dial(broker.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tried := make(chan struct{}, 1000)
+				ended := make(chan struct{})
+				go func() {
+					_ = process(t.Context(), own, q, away(tried), settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond})
+					close(ended)
+				}()
+				for range 2 { // by the second try, what it had is back in the queue
+					select {
+					case <-tried:
+					case <-time.After(10 * time.Second):
+						t.Fatalf("session %d did not try: %d set aside, %d in the queue", session+1, waiting(t, conn, q.Dead()), waiting(t, conn, q.Name))
+					}
+				}
+				eventually(t, "nothing in hand", func() bool { return waiting(t, conn, q.Name) == 20 })
+				broker.Cut() // no goodbye
+				select {
+				case <-ended:
+				case <-time.After(10 * time.Second):
+					t.Fatalf("session %d did not end", session+1)
+				}
+			}
+			if n := waiting(t, conn, q.Dead()); n != 0 {
+				t.Errorf("%d good messages were set aside", n)
+			}
+		})
+	}
+}
+
+// A stop is not a failed delivery either, however often it happens.
+func TestManyStopsSetNothingAside(t *testing.T) {
 	conn, q, _ := services(t)
 	publish(t, conn, q, 20)
-	for session := range 25 {
-		own, err := amqp.Dial(os.Getenv("TEST_AMQP_URL"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		tried := make(chan struct{}, 1000)
+	for stops := range 25 {
 		ctx, stop := context.WithCancel(t.Context())
+		saving := make(chan struct{}, 100)
 		ended := make(chan error, 1)
 		go func() {
-			ended <- process(ctx, own, q, saverFunc(func(context.Context, []position.Packet) error {
-				tried <- struct{}{}
-				return errors.New("the database is away")
+			ended <- process(ctx, conn, q, saverFunc(func(context.Context, []position.Packet) error {
+				saving <- struct{}{}
+				<-ctx.Done()
+				return errors.New("stopped in the middle")
 			}), settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond})
 		}()
 		select {
-		case <-tried:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("session %d got no message: %d set aside, %d in the queue", session+1, waiting(t, conn, q.Dead()), waiting(t, conn, q.Name))
+		case <-saving:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("stop %d: no message, %d set aside", stops+1, waiting(t, conn, q.Dead()))
 		}
 		stop()
 		select {
-		case <-ended:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("session %d did not stop", session+1)
+		case err := <-ended:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("stop %d did not end", stops+1)
 		}
-		_ = own.Close()
 	}
 	eventually(t, "20 messages in the queue", func() bool { return waiting(t, conn, q.Name) == 20 })
 	if n := waiting(t, conn, q.Dead()); n != 0 {

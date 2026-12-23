@@ -11,6 +11,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	"github.com/zushw/position-ingest/internal/position"
@@ -74,6 +75,9 @@ func (s *Store) Close() {
 	defer cancel()
 	_ = s.client.Disconnect(ctx)
 }
+
+// Ready says whether the database answers.
+func (s *Store) Ready(ctx context.Context) error { return s.client.Ping(ctx, readpref.Primary()) }
 
 // Save writes the packets. Saving the same ones again, or in another order, ends in the same state:
 // that is what lets the queue deliver twice and several workers run at once.
