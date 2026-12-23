@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -152,5 +153,39 @@ func (s *Store) Last(ctx context.Context, vehicle string) (position.Position, bo
 
 // CountPrefix counts the positions of every vehicle whose id starts with prefix.
 func (s *Store) CountPrefix(ctx context.Context, prefix string) (int64, error) {
-	return s.history.CountDocuments(ctx, bson.D{{Key: "v", Value: bson.D{{Key: "$gte", Value: prefix}, {Key: "$lt", Value: prefix + "\uffff"}}}})
+	return s.history.CountDocuments(ctx, withPrefix(prefix))
+}
+
+// Identity is what makes a position unique.
+type Identity struct {
+	Vehicle    string    `bson:"v"`
+	RecordedAt time.Time `bson:"t"`
+}
+
+// Identities lists the positions of every vehicle whose id starts with prefix, by vehicle and then by time. It
+// reads only the index.
+func (s *Store) Identities(ctx context.Context, prefix string) iter.Seq2[Identity, error] {
+	return func(yield func(Identity, error) bool) {
+		cursor, err := s.history.Find(ctx, withPrefix(prefix), options.Find().
+			SetProjection(bson.D{{Key: "_id", Value: 0}, {Key: "v", Value: 1}, {Key: "t", Value: 1}}).
+			SetSort(bson.D{{Key: "v", Value: 1}, {Key: "t", Value: 1}}))
+		if err != nil {
+			yield(Identity{}, err)
+			return
+		}
+		defer cursor.Close(ctx)
+		for cursor.Next(ctx) {
+			var id Identity
+			if err := cursor.Decode(&id); !yield(id, err) || err != nil {
+				return
+			}
+		}
+		if err := cursor.Err(); err != nil {
+			yield(Identity{}, err)
+		}
+	}
+}
+
+func withPrefix(prefix string) bson.D {
+	return bson.D{{Key: "v", Value: bson.D{{Key: "$gte", Value: prefix}, {Key: "$lt", Value: prefix + "\uffff"}}}}
 }
