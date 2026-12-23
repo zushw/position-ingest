@@ -27,6 +27,8 @@ import (
 const (
 	maxBody        = 64 << 10
 	confirmTimeout = 5 * time.Second
+	readTimeout    = 10 * time.Second
+	idleTimeout    = 2 * time.Minute // by default it is readTimeout
 
 	minRetry, maxRetry = 5, 30 // seconds
 )
@@ -77,7 +79,7 @@ func serve(ctx context.Context, listener net.Listener, url string, q queue.Queue
 	mux.HandleFunc("POST /v1/positions", receive(broker))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.Handle("GET /metrics", promhttp.Handler())
-	srv := &http.Server{Handler: mux, ReadTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: mux, ReadTimeout: readTimeout, IdleTimeout: idleTimeout}
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(listener) }()

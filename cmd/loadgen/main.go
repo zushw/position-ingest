@@ -53,7 +53,7 @@ func measure() bool {
 	if err := p.check(); err != nil {
 		log.Fatal(err)
 	}
-	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: *conns, MaxConnsPerHost: *conns}}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: time.Minute, MaxIdleConnsPerHost: *conns, MaxConnsPerHost: *conns}}
 	send := func(i int) int { return call(client, http.MethodPost, *target+"/v1/positions", p.body(i)) }
 	if *calibrate {
 		send = func(int) int { return call(client, http.MethodGet, *target+"/healthz", nil) }
