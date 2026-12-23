@@ -31,8 +31,15 @@ docker compose run --rm loadgen -rate 10000 -duration 15s
 ## Test it
 
 ```bash
-go test ./...
+docker compose run --rm test
 ```
 
-The tests of the database are skipped unless `TEST_MONGO_URI` is set, for example to
-`mongodb://localhost:27017`.
+Every test, against the real services and with the race detector. `go test ./...` is quicker and skips what needs a
+database.
+
+## How it is built
+
+With an AI coding agent, under the rules of [harness](https://github.com/zushw/harness): since stage 2, each stage has a plan
+approved before the code, and a review by an agent that did not write it. The decisions are in
+[`docs/adr`](docs/adr/INDEX.md), and what has to be true, with the test that proves it, in
+[`docs/business-rules`](docs/business-rules/00-INDEX.md).
