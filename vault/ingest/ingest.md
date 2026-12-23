@@ -1,6 +1,6 @@
 ---
 tags: [ingest]
-last_verified_commit: 04bfb4b
+last_verified_commit: 41f5714
 ---
 
 # The path of a packet
@@ -8,10 +8,10 @@ last_verified_commit: 04bfb4b
 | Step | Where | It goes on only after |
 |---|---|---|
 | 1. HTTP `POST /v1/positions` | `cmd/receiver/main.go`, `receive` | the packet passes `Decode` and `Accept` |
-| 2. Publish | `internal/queue/queue.go`, `Publish` | the broker confirms, within 5 seconds |
+| 2. Publish | `internal/queue/queue.go`, `Publish` | the broker confirms, within 5 seconds; otherwise `503`, and the device comes back in 5 to 30 s |
 | 3. Answer `202` | `receive` | step 2 |
 | 4. Group | `internal/batch/batch.go`, `Run` | the batch is full, or its first item waited `BATCH_WAIT` |
-| 5. Save | `internal/store/store.go`, `Save` | MongoDB confirms on disk (majority) |
+| 5. Save | `internal/store/store.go`, `Save` | MongoDB confirms on disk (majority); otherwise it tries again, sleeping 0.1 s to 5 s |
 | 6. Acknowledge | `cmd/processor/main.go`, `work` | step 5 |
 
 One message in the queue is one packet, with 1 to 100 positions.
@@ -20,8 +20,10 @@ One message in the queue is one packet, with 1 to 100 positions.
 
 | Limit | Value | Where |
 |---|---|---|
-| queue length | 1,000,000 messages | `internal/queue/queue.go` |
+| queue | 1,000,000 messages or 1 GB, whichever comes first | `internal/queue/queue.go` |
 | batch, wait, workers, prefetch | 500 packets, 50 ms, 4, 1,000 | `compose.yaml`, by environment |
+| one try to save, one write to the broker | 30 s, 3 s | `cmd/processor/main.go`, `internal/queue/keep.go` |
+| a stop | 5 s for all that is in hand, 9 s for the whole process | `cmd/processor/main.go`, `internal/stop/stop.go` |
 | memory | broker 768 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
 | the broker's log in memory, and its alarm | 128 MiB, 600 MiB | `deploy/rabbitmq.conf` |
 
@@ -29,10 +31,16 @@ One message in the queue is one packet, with 1 to 100 positions.
 
 - Each worker has a channel of its own, so "acknowledge everything up to here" covers only its own messages.
 - The broker confirms a message even when no queue takes it. `queue.go` publishes as mandatory and looks for what
-  came back; from the first one on, it refuses everything until the receiver starts again.
-- The library's deadline does not cover the write to the socket, so `Publish` waits for it in another goroutine.
+  came back; from the first one on, it refuses everything until the next session declares the queue again.
+- The library puts no limit on a write to the socket, and a stuck write holds the lock that closing needs. `keep.go` gives
+  each write 3 s, and `Publish` waits for it in another goroutine.
+- On one channel, closing while cancelling hangs for good: each takes the broker's answer to the other. `work` waits for
+  the cancel first.
 - Deleting the queue loses what is inside it, confirmed or not. To change its limit: stop the receiver, let it
   empty, then delete.
-- A lost connection ends the process, and Compose starts it again. Nothing reconnects inside.
+- A lost connection ends the session, not the process: `queue.Keep` builds another one from nothing (ADR 1.2.0001).
+- The length of the queue does not show what the workers hold, up to `PREFETCH` each.
+- A database that is away for more than 30 minutes makes the broker
+  [cancel the consumer](https://www.rabbitmq.com/docs/consumers); the session ends and another begins.
 - A duplicate key is not an error in `store.go`. In the history it means "already saved". In the last position it
   only means "there is one stored", older or newer, so the write is tried once more.

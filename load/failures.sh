@@ -10,6 +10,8 @@
 #
 # It needs the computer free: a control run comes first, and stops here when it is not. ANYWAY=1 goes on.
 set -eu
+# Git Bash on Windows rewrites what looks like a path, and /dev/tcp is not one of its own.
+export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 
 rate=${1:-5000}
@@ -20,13 +22,24 @@ compose() { docker compose "$@" 2>/dev/null; }
 # The clock of the machine the containers run on. It is not always the one of this computer.
 now() { compose exec -T mongo date +%T.%1N || compose exec -T rabbitmq date +%T; }
 # What docker says of its own work is dropped, and what the generator says is kept.
-load() { docker compose run --rm loadgen -rate "$rate" -duration "$1s" 2>&1 | grep -vE '^ *Container '; }
+# Three minutes more than the load lasts is time enough to catch up; after that something is stuck.
+load() {
+  timeout $(($1 + 180)) docker compose run --rm loadgen -rate "$rate" -duration "$1s" 2>&1 | grep -vE '^ *Container ' \
+    || echo "FAILED    the load did not finish in $(($1 + 180)) s"
+}
 passed() { grep -q 'missing in the database: 0$' "$1" && grep -q '^set aside 0 ' "$1"; }
-ready() { # waits until the part takes connections again
+ready() { # waits until the part takes connections again, for up to a minute
   case $1 in
-  rabbitmq) until compose exec -T rabbitmq nc -z 127.0.0.1 5672; do sleep 0.2; done ;;
-  mongo) until compose exec -T mongo bash -c '</dev/tcp/127.0.0.1/27017'; do sleep 0.2; done ;;
+  rabbitmq) set -- rabbitmq nc -z 127.0.0.1 5672 ;;
+  mongo) set -- mongo bash -c '</dev/tcp/127.0.0.1/27017' ;;
+  *) return 0 ;;
   esac
+  for _ in $(seq 60); do
+    compose exec -T "$@" && return 0
+    sleep 1
+  done
+  echo "FAILED    $1 did not come back in a minute"
+  return 1
 }
 report=$(mktemp)
 trap 'rm -f "$report"' EXIT
@@ -62,14 +75,15 @@ for scenario in "$@"; do
   running=$!
   sleep 10
   gone=$(now)
+  echo "$gone $part goes away"
   compose $take $part
   sleep "$for"
   memory=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | awk '/position-ingest-(rabbitmq|mongo|receiver|processor)/ {sub("position-ingest-", ""); sub("-1 ", " "); printf "%s %s  ", $1, $2}')
   compose $bring $part
-  ready $part
+  ready $part || failed="$failed $scenario"
   back=$(now)
+  echo "$back $part takes connections again; the load goes on"
   wait $running || true
-  echo "away      $part, from $gone until it took connections again at $back"
   cat "$report"
   echo "memory    $memory(at the end of the absence)"
   if ! passed "$report"; then

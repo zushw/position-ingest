@@ -21,3 +21,4 @@ top. Template: `templates/adr.md`.
 |---|---|---|---|
 | [1.1.0001](1_1_0001-order-does-not-matter.md) | The order of arrival does not matter | 1.1 | ingest |
 | [1.1.0002](1_1_0002-bounded-quorum-queue.md) | One bounded quorum queue in RabbitMQ, not Kafka | 1.1 | ingest |
+| [1.2.0001](1_2_0001-start-again-from-nothing.md) | A lost connection to the broker is replaced whole, inside the process | 1.2 | ingest |
