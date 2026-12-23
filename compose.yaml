@@ -64,6 +64,14 @@ services:
       <<: *ready
       receiver: { condition: service_started } # it builds the image
 
+  # docker compose run --rm loadgen -rate 10000 -duration 15s
+  # It runs in here because Docker's port forwarding on Windows drops connections long before the
+  # system is at its limit. It takes CPU from the system it measures.
+  loadgen:
+    image: position-ingest
+    profiles: [load]
+    entrypoint: [loadgen, -target, "http://receiver:8080", -metrics, "http://processor:8080/metrics", -mongo, "mongodb://mongo:27017"]
+
 volumes:
   rabbitmq:
   mongo:

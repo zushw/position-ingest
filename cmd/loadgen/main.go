@@ -25,6 +25,8 @@ import (
 	"github.com/zushw/position-ingest/internal/store"
 )
 
+var firstError sync.Once
+
 type result struct {
 	took   time.Duration
 	status int // 0 when there was no answer
@@ -38,7 +40,7 @@ func main() {
 	per := flag.Int("per-packet", 1, "positions per packet")
 	vehicles := flag.Int("vehicles", 50000, "vehicles taking turns")
 	duration := flag.Duration("duration", 30*time.Second, "how long to send")
-	conns := flag.Int("conns", 256, "connections")
+	conns := flag.Int("conns", 2048, "connections; too few and the test measures them, not the system")
 	calibrate := flag.Bool("calibrate", false, "only call the health route, to find the limit of the generator itself")
 	flag.Parse()
 	if *per < 1 || *per > position.MaxPerPacket || *rate < *per {
@@ -149,6 +151,7 @@ func call(client *http.Client, method, url string, body []byte) int {
 	}
 	res, err := client.Do(req)
 	if err != nil {
+		firstError.Do(func() { log.Printf("first request without an answer: %v", err) })
 		return 0
 	}
 	defer res.Body.Close()
