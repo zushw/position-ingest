@@ -32,8 +32,9 @@ Nothing was set aside in any of them.
 - **The 2,048 refusals are one for each connection.** The computer stood still for some five seconds, and the receiver says
   "try later" when the broker does not confirm in five. Two things show it: the recovery of MongoDB, under way at that
   moment, advanced at 38,000 operations a second instead of 47,000 to 94,000; and stopping the broker for a little over five
-  seconds on purpose gives exactly 2,048 refusals. What made the computer stand still is not known, and it did not happen in
-  five more kills. Every run now records the longest pause of the machine and of the disk.
+  seconds on purpose gives exactly 2,048 refusals. What made the computer stand still is not known. It was not
+  the clock, which did not jump in that run, nor another load, since none was running; and it did not happen in five more
+  kills. Every run now records the longest pause of the machine and of the disk.
 - **The database took longer to come back at each kill** because it always started from the same point. It writes a complete
   picture of itself every 60 s, and the kills were 37 s apart: it had 106,000 operations to do again, then 253,000, 399,000,
   541,000 and 685,000.

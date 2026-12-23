@@ -65,7 +65,7 @@ func reportProcessor(before, after families) {
 }
 
 // restarted compares the number each processor draws when it starts. The start time does not serve: it is worked out
-// from the clock, which Docker on Windows corrects in jumps.
+// from the clock on the wall, which was seen jumping by seconds on the Linux that Docker runs on.
 func restarted(before, after families) bool {
 	const instance = "processor_instance"
 	return before[instance].GetMetric()[0].GetGauge().GetValue() != after[instance].GetMetric()[0].GetGauge().GetValue()

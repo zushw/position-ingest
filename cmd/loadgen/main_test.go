@@ -138,7 +138,7 @@ func gauges(t *testing.T, values map[string]float64) families {
 	return got
 }
 
-// Docker on Windows corrects its clock in jumps, and the start time of every process moves with it.
+// The clock on the wall can be moved by seconds, and the start time of every process moves with it.
 func TestAClockCorrectionIsNotARestart(t *testing.T) {
 	before := gauges(t, map[string]float64{"process_start_time_seconds": 1000, "processor_instance": 7})
 	if restarted(before, gauges(t, map[string]float64{"process_start_time_seconds": 1005, "processor_instance": 7})) {
