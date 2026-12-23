@@ -21,8 +21,10 @@ changes nothing.
 Needs Docker.
 
 ```bash
-docker compose up -d --build --wait
+docker compose up -d --build
 ```
+
+It is ready a few seconds later. Then, for the load:
 
 ```bash
 docker compose run --rm loadgen -rate 10000 -duration 15s
@@ -36,6 +38,15 @@ sh load/failures.sh 5000 60
 
 Stops, freezes and kills each part in the middle of the load, and ends with an error if anything confirmed is missing.
 What happened on one computer is in [`docs/load/failures.md`](docs/load/failures.md).
+
+## Kill the database while it writes
+
+```bash
+sh load/durability.sh 120
+```
+
+Compares a MongoDB that runs alone with a replica set of one member, which is what this system uses. Why it matters is in
+[`docs/load/durability.md`](docs/load/durability.md).
 
 ## Test it
 

@@ -46,7 +46,14 @@ trap 'rm -f "$report"' EXIT
 failed=
 
 echo "$rate positions a second, one per packet"
-compose up -d --build --wait >/dev/null
+compose up -d --build >/dev/null
+# By name, because the one that prepares the database ends, and to wait for it would be called a failure.
+compose up -d --wait rabbitmq mongo receiver processor >/dev/null
+# Until a position goes all the way: the control must not measure the start.
+for _ in $(seq 60); do
+  docker compose run --rm loadgen -rate 10 -duration 1s -vehicles 100 >"$report" 2>&1 && break
+  sleep 1
+done
 
 echo
 echo "== control: nothing goes away"
