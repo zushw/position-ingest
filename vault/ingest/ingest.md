@@ -24,8 +24,8 @@ One message in the queue is one packet, with 1 to 100 positions.
 | batch, wait, workers, prefetch | 500 packets, 50 ms, 4, 1,000 | `compose.yaml`, by environment |
 | one try to save, one write to the broker | 30 s, 3 s | `cmd/processor/main.go`, `internal/queue/keep.go` |
 | a stop | 5 s for all that is in hand, 9 s for the whole process | `cmd/processor/main.go`, `internal/stop/stop.go` |
-| memory | broker 768 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
-| the broker's log in memory, and its alarm | 128 MiB, 600 MiB | `deploy/rabbitmq.conf` |
+| memory | broker 1024 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
+| the broker's log in memory, and its alarm | 128 MiB, 850 MiB | `deploy/rabbitmq.conf` |
 
 ## What bites
 
