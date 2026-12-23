@@ -39,3 +39,7 @@ None.
 - **The number of connections changes the result.** Each request waits for the broker to confirm, so with few
   connections the test measures the connections.
 - **The queue's arguments cannot be changed after it exists.** A new limit means deleting the queue first.
+- **The numbers of Stage 1.1 were taken with heavy health checks running**, since replaced, and with an almost empty
+  database. They are to be taken again.
+- **The computer is shared, and it shows**: the same load once delivered a fifth of the usual. No number without a control
+  run just before.

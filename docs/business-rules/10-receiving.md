@@ -12,8 +12,9 @@
 | BR-REC-04 | A late position is accepted: it is still history | **LIVE** | owner's approval of the proposal | `unit` `internal/position/position_test.go` ("TestAccept") |
 | BR-REC-05 | The time of arrival is ours: one sent by the device is ignored | **LIVE** | `Accept` overwrites it | `unit` `cmd/receiver/main_test.go` ("TestAcceptedOnlyWithTheQueue") |
 | BR-REC-06 | An invalid packet never reaches the queue | **LIVE** | `cmd/receiver/main.go`, `receive` | `unit` `cmd/receiver/main_test.go` ("TestBadPacketNeverReachesTheQueue") |
-| BR-REC-07 | When the queue does not take the packet, or the broker stops answering, the device gets `503` with `Retry-After`, within 5 seconds | **LIVE** | `cmd/receiver/main.go`, `receive`; `internal/queue/queue.go`, `Publish` | `unit` `cmd/receiver/main_test.go` ("TestFullQueueAsksToTryLater") · `int` `internal/queue/queue_test.go` ("TestPublishReturnsOnTimeWhenTheBrokerStopsReading") |
-| BR-REC-08 | The queue holds at most about 1,000,000 messages and then refuses, so memory has a ceiling | **ABSENT** | declared in `internal/queue/queue.go`; never seen refusing | — |
+| BR-REC-07 | When the packet cannot be taken (full queue, broker away, stopped or frozen) the device gets `503` within 5 seconds, never silence | **LIVE** | `cmd/receiver/link.go`; `internal/queue/keep.go`; ADR 1.2.0001 | `int` `cmd/receiver/link_test.go` ("TestWithoutABrokerTheDeviceIsToldToTryLater", "TestAStuckConnectionIsReplacedUnderLoad") |
+| BR-REC-08 | The queue holds at most about 1,000,000 messages or 1 GB; full, it refuses what is new and keeps what it accepted | **LIVE** | `internal/queue/queue.go`, `Positions` | `int` `internal/queue/queue_test.go` ("TestAFullQueueKeepsWhatItAccepted") · `unit` `internal/queue/keep_test.go` ("TestTheLimitsOfTheRealQueue") |
 | BR-REC-09 | A position without both coordinates is refused, never saved at 0,0 | **LIVE** | `internal/position/position.go`, `UnmarshalJSON` | `unit` `cmd/receiver/main_test.go` ("TestBadPacketNeverReachesTheQueue") |
+| BR-REC-10 | A refused device is told to come back in a number of seconds drawn from 5 to 30, so that they do not come back together | **LIVE** | `cmd/receiver/main.go`, `receive` | `unit` `cmd/receiver/main_test.go` ("TestRefusedDevicesAreNotToldToComeBackTogether") |
 
-Scoreboard of this file: **9 rules** — recount with `grep -c '^| BR-' docs/business-rules/10-receiving.md`.
+Scoreboard of this file: **10 rules** — recount with `grep -c '^| BR-' docs/business-rules/10-receiving.md`.

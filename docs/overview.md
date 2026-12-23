@@ -32,11 +32,12 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 | `internal/position` | the packet and the rules it must follow |
 | `internal/batch` | groups items by size or by time |
 | `internal/queue`, `internal/store` | the only places that know RabbitMQ and MongoDB |
+| `internal/retry`, `internal/stop` | insisting without hammering, and ending on time |
+| `load/failures.sh` | takes each part away under load and says whether anything was lost |
 
 ## 4. What it is not, yet
 
 - There are no routes to read a position back.
-- The processor does not wait for a database that is away: it exits and starts again.
 - No number was measured for longer than a few seconds, or with a full database.
 
 Out of scope for good: maps, screens, login, routing, cloud, Kubernetes, several copies of the broker or the

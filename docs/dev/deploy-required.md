@@ -55,6 +55,10 @@ None.
 
 ## Permanent — applies to every deploy, not only to one branch
 
+- **The arguments of the queue cannot change after it exists.** A version that changes them (Stage 1.2 did) finds the old
+  queue, is refused, and answers `503` to everything with the reason in the log. Before starting it: stop the receiver, let
+  the queue empty, and delete it with `rabbitmqctl delete_queue positions`.
+
 <!-- The facts about this project's deploy that every operator must know: which variables are
      mandatory in production, the order between migrations and code, which columns are not yet
      removed and why, which dependencies are hard. Each fact with the command that verifies it. -->

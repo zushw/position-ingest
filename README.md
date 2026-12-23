@@ -5,7 +5,7 @@ saves them in batches, without falling behind and without losing what it has con
 
 **Go · RabbitMQ · MongoDB**
 
-Work in progress: stage 1 of 5. The plan, in Portuguese, is in [PROJETO.md](PROJETO.md).
+Work in progress: stage 2 of 5. The plan, in Portuguese, is in [PROJETO.md](PROJETO.md).
 
 ```
 load generator ──HTTP──► receiver ──► RabbitMQ ──► processor ──► MongoDB
@@ -21,12 +21,21 @@ changes nothing.
 Needs Docker.
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 ```
 
 ```bash
 docker compose run --rm loadgen -rate 10000 -duration 15s
 ```
+
+## Take a part away
+
+```bash
+sh load/failures.sh 5000 60
+```
+
+Stops, freezes and kills each part in the middle of the load, and ends with an error if anything confirmed is missing.
+What happened on one computer is in [`docs/load/failures.md`](docs/load/failures.md).
 
 ## Test it
 

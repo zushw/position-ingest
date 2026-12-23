@@ -48,6 +48,8 @@ harness's `docs/design/failure-classes.md` — read it once; it is why the check
 | # | Date | Phase | What escaped | The check that was born | Where it lives |
 |---|---|---|---|---|---|
 | L1 | 2026-12-23 | audit | Rules were marked LIVE citing tests that passed with the rule broken: one used a fake queue in place of the confirmation it was meant to prove, another missed a race | For each rule marked LIVE: break the line in its *Source* column and run the cited test. Did it fail? | `docs/business-rules/00-INDEX.md` §1 |
+| L2 | 2026-12-23 | execution | The script that proves nothing is lost ended well when 777 positions were lost: nobody had seen it fail | A check, script or gate is run once against a failure made on purpose before it is trusted. Did it end with an error? | `load/failures.sh` was run against a fake Docker that loses positions |
+| L3 | 2026-12-23 | audit | "Ends in under 10 s" was tested on one function, and the process took a minute somewhere else | A limit of time is tested on the whole that has to respect it, with each dependency frozen in turn. Which test does that? | `BR-SAV-08` in `docs/business-rules/20-saving.md` (a stop ends in under 10 s) names one per dependency |
 
 <!-- Phases: understanding · questions · plan · execution · audit · documentation · external
      contract · report. One row per lesson; L1, L2, … in order of discovery. -->

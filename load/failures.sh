@@ -60,10 +60,10 @@ if [ "${got:-0}" -lt $((rate * 95 / 100)) ]; then
 fi
 
 for scenario in "$@"; do
-  after= # how long the load goes on once the part is back; by default, as long as it was away
+  after= # how long the load goes on once the part is back; by default, as long as it was away. A backlog takes longer
   case $scenario in
-  mongo-stop) part=mongo take=stop bring=start for=$away ;;
-  mongo-freeze) part=mongo take=pause bring=unpause for=$away ;;
+  mongo-stop) part=mongo take=stop bring=start for=$away after=$((2 * away + 15)) ;;
+  mongo-freeze) part=mongo take=pause bring=unpause for=$away after=$((2 * away + 15)) ;;
   rabbitmq-stop) part=rabbitmq take=stop bring=start for=$away ;;
   kill-*) part=${scenario#kill-} take=kill bring=start for=2 ;;
   full-queue) part=mongo take=stop bring=start for=$((1000000 / rate + 20)) after=0 ;;

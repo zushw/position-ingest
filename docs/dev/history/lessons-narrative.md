@@ -33,3 +33,16 @@ cited a test of the HTTP handler with a fake queue that always said yes. The cle
 the confirmation, and the suite stayed green. The same review found a race in the last position that the shuffled test
 passed 40 times out of 40. Both rules read as proven. The check asks the one question neither rereading nor a green
 suite answers: does the test fail when the line is wrong?
+
+## L2 — the proof could not fail
+
+Stage 1.2 ended with a script that takes each part away under load and prints what happened. It ran the load in the
+background and dropped its result, so it went on and ended well whatever the report said. The author read the output by
+eye and was satisfied, because in every trial nothing had been lost. The review replaced Docker with a stub that reported
+777 lost positions: exit 0.
+
+## L3 — the limit was tested on the part, not on the whole
+
+"A processor asked to stop ends in under 10 s, also with the database frozen" had a test, of the function that saves a
+batch. The process also says goodbye to the database, and that took 65 seconds; it also asks the broker to let it go, and
+with the broker frozen that took 17. Each was found by stopping the real container with one dependency paused.
