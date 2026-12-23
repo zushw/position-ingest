@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -16,12 +17,13 @@ import (
 	"github.com/zushw/position-ingest/internal/queue"
 )
 
-func TestWithoutABrokerTheDeviceIsToldToTryLater(t *testing.T) {
-	address := os.Getenv("TEST_AMQP_URL")
+func newQueue(t *testing.T) (address string, q queue.Queue) {
+	t.Helper()
+	address = os.Getenv("TEST_AMQP_URL")
 	if address == "" {
 		t.Skip("TEST_AMQP_URL is not set")
 	}
-	q := queue.Queue{Name: fmt.Sprintf("test_link_%d", time.Now().UnixNano()), MaxLength: 1000}
+	q = queue.Queue{Name: fmt.Sprintf("test_link_%d", time.Now().UnixNano()), MaxLength: 1000}
 	t.Cleanup(func() {
 		conn, err := amqp.Dial(address)
 		if err != nil {
@@ -33,6 +35,11 @@ func TestWithoutABrokerTheDeviceIsToldToTryLater(t *testing.T) {
 			_, _ = ch.QueueDelete(q.Dead(), false, false, false)
 		}
 	})
+	return address, q
+}
+
+func TestWithoutABrokerTheDeviceIsToldToTryLater(t *testing.T) {
+	address, q := newQueue(t)
 	broker := brokertest.NewProxy(t, address)
 	l := &link{}
 	send := func() int {
@@ -73,6 +80,55 @@ func TestWithoutABrokerTheDeviceIsToldToTryLater(t *testing.T) {
 	select {
 	case <-ended:
 	case <-time.After(3 * time.Second):
+		t.Fatal("did not stop")
+	}
+}
+
+// The broker hangs without closing anything while there is a lot to send. The write that is stuck holds the lock of its
+// channel, and everything that would notice waits for that lock.
+func TestAStuckConnectionIsReplacedUnderLoad(t *testing.T) {
+	address, q := newQueue(t)
+	broker := brokertest.NewProxy(t, address)
+	l := &link{}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	ended := make(chan struct{})
+	go func() {
+		l.keep(ctx, broker.URL, q, 2)
+		close(ended)
+	}()
+	body := bytes.Repeat([]byte("x"), 60_000)
+	send := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), confirmTimeout)
+		defer cancel()
+		return l.Publish(ctx, body)
+	}
+	for start := time.Now(); send() != nil; time.Sleep(10 * time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("never connected")
+		}
+	}
+	broker.Hang()
+	hung := time.Now()
+	back := make(chan time.Duration, 5000)
+	for tick := time.NewTicker(10 * time.Millisecond); ; <-tick.C {
+		go func() {
+			if send() == nil {
+				back <- time.Since(hung)
+			}
+		}()
+		if len(back) > 0 {
+			break
+		}
+		if time.Since(hung) > 12*time.Second {
+			t.Fatal("no packet taken 12 s after the connection hung")
+		}
+	}
+	t.Logf("took packets again after %s", <-back)
+	stop()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
 		t.Fatal("did not stop")
 	}
 }

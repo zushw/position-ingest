@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -20,6 +21,7 @@ type Proxy struct {
 	listener net.Listener
 	open     []net.Conn
 	frozen   chan struct{}
+	clients  atomic.Int32
 }
 
 // NewProxy starts one in front of the service at rawURL.
@@ -52,8 +54,23 @@ func (p *Proxy) Cut() {
 	p.open = nil
 }
 
-// Freeze stops reading from the clients for good, as a service that hangs with its connections open.
-func (p *Proxy) Freeze() { close(p.frozen) }
+// Freeze stops reading from the clients for good, as a service that hangs. New connections open, and hang too.
+func (p *Proxy) Freeze() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	close(p.frozen)
+}
+
+// Hang freezes the connections there are and lets new ones work, as a network that lost track of the old ones.
+func (p *Proxy) Hang() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	close(p.frozen)
+	p.frozen = make(chan struct{})
+}
+
+// Open counts the clients connected now.
+func (p *Proxy) Open() int { return int(p.clients.Load()) }
 
 // Restore listens again, on the same address.
 func (p *Proxy) Restore() {
@@ -84,10 +101,13 @@ func (p *Proxy) forward(client net.Conn) {
 	}
 	p.mu.Lock()
 	p.open = append(p.open, client, server)
+	frozen := p.frozen
 	p.mu.Unlock()
+	p.clients.Add(1)
 	go func() {
 		_, _ = io.Copy(client, server)
 		_ = client.Close()
+		p.clients.Add(-1)
 	}()
 	buf := make([]byte, 4096)
 	for {
@@ -97,7 +117,7 @@ func (p *Proxy) forward(client net.Conn) {
 			return
 		}
 		select {
-		case <-p.frozen:
+		case <-frozen:
 			return
 		default:
 		}
