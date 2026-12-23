@@ -155,3 +155,19 @@ func TestAFullQueueKeepsWhatItAccepted(t *testing.T) {
 		})
 	}
 }
+
+func TestTooManyWaitingAreRefusedAtOnce(t *testing.T) {
+	q, _ := newQueue(t)
+	p := publisher(t, brokerURL(t), q)
+	p.waiting.Store(maxWaiting)
+	if err := p.Publish(t.Context(), []byte("one too many")); !errors.Is(err, ErrBlocked) {
+		t.Errorf("got %v", err)
+	}
+	p.waiting.Store(0)
+	if err := p.Publish(t.Context(), []byte("welcome")); err != nil {
+		t.Fatal(err)
+	}
+	if n := p.waiting.Load(); n != 0 {
+		t.Errorf("%d still counted as waiting", n)
+	}
+}

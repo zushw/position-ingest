@@ -73,8 +73,13 @@ type Publisher struct {
 	channels []*channel
 	next     atomic.Uint64
 	blocked  atomic.Bool
+	waiting  atomic.Int64
 	failed   chan error
 }
+
+// maxWaiting bounds how many messages may wait for the broker at once. In a normal second there are a few hundred. When the
+// broker holds us back they pile up in memory, and saying no at once is better than making a device wait to hear it.
+const maxWaiting = 10_000
 
 type channel struct {
 	*amqp.Channel
@@ -129,10 +134,17 @@ func (p *Publisher) Publish(ctx context.Context, body []byte) error {
 	if p.blocked.Load() {
 		return ErrBlocked
 	}
+	if p.waiting.Add(1) > maxWaiting {
+		p.waiting.Add(-1)
+		return ErrBlocked
+	}
 	// The library looks at ctx only before it writes. When the broker stops reading, the write waits, and so does
 	// every caller behind it.
 	result := make(chan error, 1)
-	go func() { result <- p.publish(ctx, body) }()
+	go func() {
+		defer p.waiting.Add(-1)
+		result <- p.publish(ctx, body)
+	}()
 	select {
 	case err := <-result:
 		return err

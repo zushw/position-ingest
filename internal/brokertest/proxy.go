@@ -2,7 +2,6 @@
 package brokertest
 
 import (
-	"io"
 	"net"
 	"net/url"
 	"sync"
@@ -21,6 +20,7 @@ type Proxy struct {
 	listener net.Listener
 	open     []net.Conn
 	frozen   chan struct{}
+	paused   chan struct{}
 	clients  atomic.Int32
 }
 
@@ -61,7 +61,24 @@ func (p *Proxy) Freeze() {
 	close(p.frozen)
 }
 
-// Hang freezes the connections there are and lets new ones work, as a network that lost track of the old ones.
+// Pause stops reading from the clients until Resume, and goes on delivering what the service sends: a service that is
+// busy, and holds back who gives it work.
+func (p *Proxy) Pause() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.paused = make(chan struct{})
+}
+
+// Resume ends a Pause.
+func (p *Proxy) Resume() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	close(p.paused)
+	p.paused = nil
+}
+
+// Hang silences the connections there are, both ways, and lets new ones work: a network that lost track of the old
+// ones.
 func (p *Proxy) Hang() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -105,9 +122,25 @@ func (p *Proxy) forward(client net.Conn) {
 	p.mu.Unlock()
 	p.clients.Add(1)
 	go func() {
-		_, _ = io.Copy(client, server)
-		_ = client.Close()
-		p.clients.Add(-1)
+		defer func() {
+			_ = client.Close()
+			p.clients.Add(-1)
+		}()
+		buf := make([]byte, 4096)
+		for {
+			n, err := server.Read(buf)
+			if err != nil {
+				return
+			}
+			select {
+			case <-frozen:
+				continue // read, so that the service notices nothing, and lost
+			default:
+			}
+			if _, err := client.Write(buf[:n]); err != nil {
+				return
+			}
+		}
 	}()
 	buf := make([]byte, 4096)
 	for {
@@ -120,6 +153,12 @@ func (p *Proxy) forward(client net.Conn) {
 		case <-frozen:
 			return
 		default:
+		}
+		p.mu.Lock()
+		paused := p.paused
+		p.mu.Unlock()
+		if paused != nil {
+			<-paused
 		}
 		if _, err := server.Write(buf[:n]); err != nil {
 			return

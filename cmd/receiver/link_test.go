@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,8 +124,8 @@ func TestAStuckConnectionIsReplacedUnderLoad(t *testing.T) {
 		if len(back) > 0 {
 			break
 		}
-		if time.Since(hung) > 12*time.Second {
-			t.Fatal("no packet taken 12 s after the connection hung")
+		if time.Since(hung) > 20*time.Second {
+			t.Fatal("no packet taken 20 s after the connection hung")
 		}
 	}
 	t.Logf("took packets again after %s", <-back)
@@ -212,5 +213,45 @@ func TestARequestUnderWayIsAnsweredAfterTheStop(t *testing.T) {
 	}
 	if err := <-served; err != nil {
 		t.Errorf("stopped with %v", err)
+	}
+}
+
+// A broker with too much to do stops reading for a while, on purpose. Its connection is good: dropping it loses the
+// answers that were on the way, and gives the broker more to do.
+func TestABusyBrokerIsNotTakenForADeadOne(t *testing.T) {
+	address, q := newQueue(t)
+	broker := brokertest.NewProxy(t, address)
+	l := &link{}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go l.keep(ctx, broker.URL, q, 2)
+	body := bytes.Repeat([]byte("x"), 60_000)
+	send := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), confirmTimeout)
+		defer cancel()
+		return l.Publish(ctx, body)
+	}
+	for start := time.Now(); send() != nil; time.Sleep(10 * time.Millisecond) {
+		if time.Since(start) > 30*time.Second {
+			t.Fatal("never connected")
+		}
+	}
+	first := l.current.Load()
+
+	broker.Pause()
+	var wg sync.WaitGroup
+	for range 400 { // 24 MB, more than the buffers between here and there
+		wg.Go(func() { _ = send() })
+	}
+	time.Sleep(8 * time.Second)
+	broker.Resume()
+	wg.Wait()
+	for start := time.Now(); send() != nil; time.Sleep(10 * time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("takes nothing after the pause")
+		}
+	}
+	if l.current.Load() != first {
+		t.Error("the connection was replaced during the pause")
 	}
 }
