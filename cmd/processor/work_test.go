@@ -228,3 +228,74 @@ func TestProcessingGoesOnWhenTheBrokerComesBack(t *testing.T) {
 	<-ended
 	eventually(t, "nothing left in the queue", func() bool { return waiting(t, conn, q.Name) == 0 })
 }
+
+// While the database has not answered, the message is still the queue's: if the processor dies now, it is delivered
+// again.
+func TestAMessageIsAcknowledgedOnlyAfterItIsSaved(t *testing.T) {
+	conn, q, db := services(t)
+	broker := brokertest.NewProxy(t, os.Getenv("TEST_AMQP_URL"))
+	publish(t, conn, q, 20)
+	doomed, err := amqp.Dial(broker.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saving, release := make(chan struct{}, 10), make(chan struct{})
+	slow := saverFunc(func(context.Context, []position.Packet) error {
+		saving <- struct{}{}
+		<-release
+		return errors.New("died before it was saved")
+	})
+	cfg := settings{workers: 1, batch: 20, prefetch: 20, wait: time.Second}
+	ended := make(chan struct{})
+	go func() {
+		_ = process(t.Context(), doomed, q, slow, cfg)
+		close(ended)
+	}()
+	<-saving
+	time.Sleep(200 * time.Millisecond) // an early acknowledgement would have arrived by now
+	broker.Cut()
+	close(release)
+	<-ended
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go func() { _ = process(ctx, conn, q, db, cfg) }()
+	eventually(t, "20 positions saved by the next one", func() bool {
+		n, err := db.CountPrefix(t.Context(), "v")
+		return err == nil && n == 20
+	})
+}
+
+// Saved, and killed before it could say so: the batch is delivered and saved again, and changes nothing.
+func TestABatchSavedTwiceIsThereOnce(t *testing.T) {
+	conn, q, db := services(t)
+	broker := brokertest.NewProxy(t, os.Getenv("TEST_AMQP_URL"))
+	publish(t, conn, q, 20)
+	doomed, err := amqp.Dial(broker.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := settings{workers: 1, batch: 20, prefetch: 20, wait: time.Second}
+	err = process(t.Context(), doomed, q, saverFunc(func(ctx context.Context, packets []position.Packet) error {
+		defer broker.Cut()
+		return db.Save(ctx, packets)
+	}), cfg)
+	if err == nil {
+		t.Fatal("the connection was cut and nobody noticed")
+	}
+
+	var again atomic.Int32
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go func() {
+		_ = process(ctx, conn, q, saverFunc(func(ctx context.Context, packets []position.Packet) error {
+			err := db.Save(ctx, packets)
+			again.Add(int32(len(packets)))
+			return err
+		}), cfg)
+	}()
+	eventually(t, "the 20 saved again", func() bool { return again.Load() == 20 })
+	if n, err := db.CountPrefix(t.Context(), "v"); err != nil || n != 20 {
+		t.Errorf("%d positions (%v), want 20", n, err)
+	}
+}
