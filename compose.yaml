@@ -15,9 +15,11 @@ services:
       - rabbitmq:/var/lib/rabbitmq
     ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
     healthcheck:
-      test: rabbitmq-diagnostics -q check_port_connectivity
+      # Only whether the port answers. The broker's own diagnostics start a whole Erlang machine for each check, and
+      # with the computer busy they took three cores without a pause.
+      test: nc -z 127.0.0.1 5672
       interval: 5s
-      timeout: 10s
+      timeout: 3s
       retries: 20
 
   mongo:
@@ -27,9 +29,9 @@ services:
     volumes: ["mongo:/data/db"]
     ports: ["127.0.0.1:27017:27017"]
     healthcheck:
-      test: mongosh --quiet --eval "db.adminCommand('ping').ok"
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/27017"] # a shell of MongoDB for each check costs a core
       interval: 5s
-      timeout: 10s
+      timeout: 3s
       retries: 20
 
   receiver:
