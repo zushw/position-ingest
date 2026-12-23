@@ -1,0 +1,37 @@
+package main
+
+import (
+	"testing"
+	"time"
+)
+
+func TestCaughtUp(t *testing.T) {
+	start := time.Unix(1000, 0)
+	at := func(waiting ...int) (samples []sample) {
+		for i, w := range waiting {
+			samples = append(samples, sample{start.Add(time.Duration(i) * time.Second), w})
+		}
+		return
+	}
+	// low before the peak is not catching up
+	if peak, back := caughtUp(at(0, 0, 500, 900, 400, 90, 0), 100); peak.waiting != 900 || !back.Equal(start.Add(5*time.Second)) {
+		t.Errorf("peak %d, back at %s", peak.waiting, back)
+	}
+	if peak, back := caughtUp(at(0, 500, 900, 400), 100); peak.waiting != 900 || !back.IsZero() {
+		t.Errorf("peak %d, back at %s, and it never was", peak.waiting, back)
+	}
+	if peak, _ := caughtUp(nil, 100); peak.waiting != 0 {
+		t.Errorf("peak %d out of nothing", peak.waiting)
+	}
+}
+
+func TestRefusedBetween(t *testing.T) {
+	p := plan{packetRate: 1, start: time.Unix(1000, 0)}
+	first, last := refusedBetween(p, []result{{1, 0, 202}, {5, time.Second, 503}, {3, 0, 0}, {9, 0, 202}})
+	if !first.Equal(p.due(3)) || !last.Equal(p.due(6)) {
+		t.Errorf("refused from %s to %s", first, last)
+	}
+	if first, _ := refusedBetween(p, []result{{1, 0, 202}}); !first.IsZero() {
+		t.Errorf("nothing was refused, and it says %s", first)
+	}
+}

@@ -72,7 +72,7 @@ services:
   loadgen:
     image: position-ingest
     profiles: [load]
-    entrypoint: [loadgen, -target, "http://receiver:8080", -metrics, "http://processor:8080/metrics", -mongo, "mongodb://mongo:27017"]
+    entrypoint: [loadgen, -target, "http://receiver:8080", -metrics, "http://processor:8080/metrics", -mongo, "mongodb://mongo:27017", -amqp, "amqp://app:app@rabbitmq:5672/"]
 
   # docker compose run --rm test
   # Every test, against the real services and with the race detector.

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zushw/position-ingest/internal/position"
+	"github.com/zushw/position-ingest/internal/queue"
 	"github.com/zushw/position-ingest/internal/store"
 )
 
@@ -30,6 +31,7 @@ func main() {
 	target := flag.String("target", "http://localhost:8090", "receiver")
 	metrics := flag.String("metrics", "http://localhost:8091/metrics", "processor metrics")
 	mongoURI := flag.String("mongo", "mongodb://localhost:27017", "database, to check what was saved")
+	amqpURL := flag.String("amqp", "amqp://app:app@localhost:5672/", "broker, to see how long the queue gets")
 	rate := flag.Int("rate", 10000, "positions per second")
 	per := flag.Int("per-packet", 1, "positions per packet")
 	vehicles := flag.Int("vehicles", 50000, "vehicles taking turns")
@@ -52,14 +54,24 @@ func main() {
 	if !*calibrate {
 		before = scrape(*metrics)
 	}
+	watching, stopWatching := context.WithCancel(context.Background())
+	watched := make(chan []sample, 1)
+	if *calibrate {
+		watched <- nil
+	} else {
+		go func() { watched <- watch(watching, *amqpURL, queue.Positions) }()
+	}
 	p.start = time.Now()
 	results := run(p, int(p.packetRate*duration.Seconds()), *conns, send)
 	sending := time.Since(p.start)
+	stopWatching()
+	samples := <-watched
 	fmt.Printf("asked     %d positions/s, %.0f packets/s, %d per packet, for %s\n", *rate, p.packetRate, *per, *duration)
 	reportAnswers(results, sending)
 	if *calibrate {
 		return
 	}
+	reportFailures(p, results, samples)
 
 	ctx := context.Background()
 	db, err := store.Open(ctx, *mongoURI, "positions", false)
