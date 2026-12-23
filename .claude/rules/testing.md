@@ -1,6 +1,11 @@
 ---
 paths:
+  - "**/*.spec.*"
+  - "**/*.test.*"
+  - "**/test_*.py"
   - "**/*_test.go"
+  - "**/tests/**"
+  - "**/__tests__/**"
 ---
 
 # Test conventions
