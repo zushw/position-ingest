@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,23 @@ func TestFullQueueAsksToTryLater(t *testing.T) {
 	w := post(&fakeQueue{err: queue.ErrRefused}, valid())
 	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
 		t.Errorf("status %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
+	}
+}
+
+func TestRefusedDevicesAreNotToldToComeBackTogether(t *testing.T) {
+	told := map[int]int{}
+	for range 2600 {
+		w := post(&fakeQueue{err: queue.ErrRefused}, valid())
+		seconds, err := strconv.Atoi(w.Header().Get("Retry-After"))
+		if err != nil || seconds < 5 || seconds > 30 {
+			t.Fatalf("Retry-After is %q", w.Header().Get("Retry-After"))
+		}
+		told[seconds]++
+	}
+	for seconds, devices := range told {
+		if devices > 200 { // 100 each if they were spread perfectly
+			t.Errorf("%d of 2600 were told to come back in %d s", devices, seconds)
+		}
 	}
 }
 

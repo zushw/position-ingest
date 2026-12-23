@@ -3,6 +3,7 @@ package queue
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -113,5 +114,44 @@ func TestPublishReturnsOnTimeWhenTheBrokerStopsReading(t *testing.T) {
 		case <-late:
 			t.Fatalf("%d of %d calls had no answer in time", cap(answers)-i, cap(answers))
 		}
+	}
+}
+
+// A full queue refuses what is new and keeps what it took. The broker's own default is the opposite.
+func TestAFullQueueKeepsWhatItAccepted(t *testing.T) {
+	for name, limit := range map[string]Queue{
+		"by messages": {MaxLength: 5},
+		"by bytes":    {MaxLength: 1000, MaxBytes: 5 * 1000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q, ch := newQueue(t)
+			q.MaxLength, q.MaxBytes = limit.MaxLength, limit.MaxBytes
+			p := publisher(t, brokerURL(t), q)
+			send := func(i int) error {
+				return p.Publish(t.Context(), fmt.Appendf(nil, "%03d%s", i, bytes.Repeat([]byte("x"), 997)))
+			}
+			accepted := 0
+			for ; accepted < 20; accepted++ {
+				if err := send(accepted); errors.Is(err, ErrRefused) {
+					break
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if accepted < 4 || accepted > 8 { // the broker goes a little over its limit
+				t.Fatalf("accepted %d of 1000 bytes each", accepted)
+			}
+			for i := range accepted {
+				got, ok, err := ch.Get(q.Name, true)
+				if err != nil || !ok || string(got.Body[:3]) != fmt.Sprintf("%03d", i) {
+					t.Fatalf("message %d: found %v, %.3q (%v)", i, ok, got.Body, err)
+				}
+			}
+			for start := time.Now(); send(99) != nil; time.Sleep(20 * time.Millisecond) {
+				if time.Since(start) > 5*time.Second {
+					t.Fatal("still refuses after it was emptied")
+				}
+			}
+		})
 	}
 }

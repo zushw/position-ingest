@@ -11,14 +11,17 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-// Queue is a work queue with a limit, and a dead letter queue beside it.
+// Queue is a work queue with a limit, and a dead letter queue beside it. The first limit reached is the one that
+// counts; MaxBytes zero means none.
 type Queue struct {
 	Name      string
 	MaxLength int
+	MaxBytes  int64
 }
 
-// Positions is the queue of the system. Its limit is about 100 seconds at 10,000 messages a second.
-var Positions = Queue{Name: "positions", MaxLength: 1_000_000}
+// Positions is the queue of the system. A million messages is about 100 seconds at 10,000 a second. The limit in bytes
+// is for the disk: a message has up to 100 positions, and a million of the largest would take almost 8 GB.
+var Positions = Queue{Name: "positions", MaxLength: 1_000_000, MaxBytes: 1_000_000_000}
 
 // Dead is the name of the queue that takes what cannot be read.
 func (q Queue) Dead() string { return q.Name + ".dead" }
@@ -41,7 +44,7 @@ func Declare(ch *amqp.Channel, q Queue) error {
 	}); err != nil {
 		return fmt.Errorf("declare %s: %w", q.Dead(), err)
 	}
-	if _, err := ch.QueueDeclare(q.Name, true, false, false, false, amqp.Table{
+	arguments := amqp.Table{
 		"x-queue-type": "quorum",
 		"x-max-length": q.MaxLength,
 		// Say no to the publisher. The default, drop-head, would throw away confirmed positions.
@@ -50,7 +53,11 @@ func Declare(ch *amqp.Channel, q Queue) error {
 		"x-dead-letter-routing-key": q.Dead(),
 		// The default, at-most-once, may lose a message on its way to the dead letter queue.
 		"x-dead-letter-strategy": "at-least-once",
-	}); err != nil {
+	}
+	if q.MaxBytes > 0 {
+		arguments["x-max-length-bytes"] = q.MaxBytes
+	}
+	if _, err := ch.QueueDeclare(q.Name, true, false, false, false, arguments); err != nil {
 		return fmt.Errorf("declare %s: %w", q.Name, err)
 	}
 	return nil

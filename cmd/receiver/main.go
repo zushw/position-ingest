@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -25,6 +27,8 @@ import (
 const (
 	maxBody        = 64 << 10
 	confirmTimeout = 5 * time.Second
+
+	minRetry, maxRetry = 5, 30 // seconds
 )
 
 var answers = promauto.NewCounterVec(prometheus.CounterOpts{
@@ -104,7 +108,8 @@ func receive(pub publisher) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), confirmTimeout)
 		defer cancel()
 		if err := pub.Publish(ctx, body); err != nil {
-			w.Header().Set("Retry-After", "5")
+			// Drawn, so that 50,000 devices refused together do not come back in the same second.
+			w.Header().Set("Retry-After", strconv.Itoa(minRetry+rand.IntN(maxRetry-minRetry+1)))
 			reply(w, http.StatusServiceUnavailable, "try again later")
 			return
 		}
