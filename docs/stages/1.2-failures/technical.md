@@ -51,7 +51,10 @@ Measured on 2026-12-23 with other work running on the machine, so only what does
 
 - With the database away the processor waits, and only what is not a packet goes to the dead letter queue — the owner's
   approval of the proposal, 2026-12-23.
-- **Proposed here:** it insists for as long as it takes, whatever the error. An error that never heals stops the
+- **Proposed here:** it insists for as long as it takes, whatever the error, and **sleeps between tries**: 0.1 s, then twice
+  as long each time, up to 5 s, with a random part so that the workers do not try together. Each worker has one try at a
+  time, so four workers make less than one try a second once the wait reaches its ceiling. The cost: up to 5 s of delay after
+  the database is back. An error that never heals stops the
   processing: a metric says since when, and the full queue then refuses. Alternative: give up after some tries, which
   sends good positions to the dead letter queue.
 - **Proposed here:** when the broker goes away, the process stays up, throws the whole connection away and builds another
@@ -101,9 +104,9 @@ Measured on 2026-12-23 with other work running on the machine, so only what does
 | # | What it does | Files | How to verify |
 |---|---|---|---|
 | 1 | The processor publishes a random identity made at its start; the report compares it. Warn when the clock jumped during the run, since the delays use it. A control run before each scenario | `cmd/processor/main.go`, `cmd/loadgen/report.go` and its test, `cmd/loadgen/main.go` | `unit`: same identity with another start time is not a restart |
-| 2 | Save again until it works, at the start too, with each try limited to 5 s; a metric with how long it has been waiting; the wait ends at once on a stop | `cmd/processor/main.go`, new `cmd/processor/retry.go` and its test, `cmd/processor/work_test.go` | `unit` on a fake clock; `worker`: a stop with the database away |
+| 2 | Save again until it works, at the start too, with each try limited to 5 s and a growing pause between them; a metric with how long it has been waiting; the wait ends at once on a stop | `cmd/processor/main.go`, new `cmd/processor/retry.go` and its test, `cmd/processor/work_test.go` | `unit` on a fake clock: the pauses grow, stop at 5 s, and 60 s of refusals make a counted, small number of tries; `worker`: a stop with the database away |
 | 3 | A loop around the broker session, in both services; the receiver answers `503` while there is none | `cmd/receiver/main.go` and its test, `cmd/processor/main.go` | `int` through a proxy that cuts and comes back: `202`, `503`, `202` |
-| 4 | `x-max-length-bytes`; `Retry-After` drawn at random | `internal/queue/queue.go` and its test, `cmd/receiver/main.go` and its test | `int`: refuses by count and by size, then takes again |
+| 4 | `x-max-length-bytes`; `Retry-After` drawn at random | `internal/queue/queue.go` and its test, `cmd/receiver/main.go` and its test | `int`: refuses by count and by size, **every message it had accepted is still there**, then takes again |
 | 5 | Tests only: a save that fails leaves the message in the queue; a connection cut in the middle of a save delivers it again and it is saved once | `cmd/processor/work_test.go` | swapping the two lines makes it fail |
 | 6 | One script with a control and the scenarios: stop, freeze and kill, each part | new `load/failures.sh`, new `docs/load/failures.md` | the criteria above, with the output in the document |
 
