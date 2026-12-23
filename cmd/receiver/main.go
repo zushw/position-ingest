@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os/signal"
@@ -80,9 +81,14 @@ func run(ctx context.Context) error {
 
 func receive(pub publisher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var p position.Packet
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&p); err != nil {
-			reply(w, http.StatusBadRequest, "body is not a valid packet")
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+		if err != nil {
+			reply(w, http.StatusBadRequest, "could not read the body")
+			return
+		}
+		p, err := position.Decode(raw)
+		if err != nil {
+			reply(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		if err := p.Accept(time.Now()); err != nil {

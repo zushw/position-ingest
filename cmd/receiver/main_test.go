@@ -57,10 +57,22 @@ func TestFullQueueAsksToTryLater(t *testing.T) {
 }
 
 func TestBadPacketNeverReachesTheQueue(t *testing.T) {
-	for _, body := range []string{`{`, `{"vehicle_id":"v1"}`, `{"vehicle_id":"` + strings.Repeat("v", maxBody) + `"}`} {
-		q := &fakeQueue{}
-		if w := post(q, body); w.Code != http.StatusBadRequest || q.body != nil {
-			t.Errorf("status %d, published %q", w.Code, q.body)
-		}
+	now := time.Now().Format(time.RFC3339)
+	for name, body := range map[string]string{
+		"not json":            "{",
+		"no positions":        `{"vehicle_id":"v1"}`,
+		"too big":             `{"vehicle_id":"` + strings.Repeat("v", maxBody) + `"}`,
+		"no coordinates":      `{"vehicle_id":"v1","positions":[{"recorded_at":"` + now + `"}]}`,
+		"misnamed coordinate": `{"vehicle_id":"v1","positions":[{"recorded_at":"` + now + `","lat":1,"longitude":2}]}`,
+		"two packets":         valid() + valid(),
+		"something after":     valid() + "]]",
+		"impossible date":     `{"vehicle_id":"v1","positions":[{"recorded_at":"0000-01-01T00:00:00+23:00","lat":1,"lon":2}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeQueue{}
+			if w := post(q, body); w.Code != http.StatusBadRequest || q.body != nil {
+				t.Errorf("status %d, published %q", w.Code, q.body)
+			}
+		})
 	}
 }

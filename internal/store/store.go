@@ -52,6 +52,9 @@ func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store,
 	return s, nil
 }
 
+// Drop deletes the whole database. Only tests call it, each on a database of its own.
+func (s *Store) Drop(ctx context.Context) error { return s.history.Database().Drop(ctx) }
+
 func (s *Store) Close(ctx context.Context) error { return s.client.Disconnect(ctx) }
 
 // Save writes the packets. Saving the same ones again, or in another order, ends in the same state:

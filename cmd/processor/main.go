@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -34,6 +33,9 @@ var (
 	delay = promauto.NewHistogram(prometheus.HistogramOpts{
 		Name: "processor_delay_seconds", Help: "From the receiver to the database, per packet.",
 		Buckets: prometheus.ExponentialBuckets(0.001, 1.25, 56), // 1 ms to about 3.5 minutes
+	})
+	setAside = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "processor_messages_set_aside_total", Help: "Messages sent to the dead letter queue.",
 	})
 	batchSize = promauto.NewHistogram(prometheus.HistogramOpts{
 		Name: "processor_batch_packets", Help: "Packets per batch.",
@@ -143,9 +145,11 @@ func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db *store.S
 	go func() {
 		defer close(items)
 		for d := range deliveries {
-			var p position.Packet
-			if err := json.Unmarshal(d.Body, &p); err != nil {
+			p, err := decode(d.Body)
+			if err != nil {
 				// It will never be readable: send it to the dead letter queue and go on.
+				log.Printf("set a message aside: %v", err)
+				setAside.Inc()
 				if err := d.Reject(false); err != nil {
 					decodeErr <- err
 					return
@@ -184,6 +188,14 @@ func work(ctx context.Context, conn *amqp.Connection, q queue.Queue, db *store.S
 		return errors.New("lost the broker")
 	}
 	return nil
+}
+
+func decode(body []byte) (position.Packet, error) {
+	p, err := position.Decode(body)
+	if err == nil && p.ReceivedAt.IsZero() {
+		err = errors.New("it did not come from the receiver")
+	}
+	return p, err
 }
 
 func save(db *store.Store, packets []position.Packet) error {

@@ -1,6 +1,7 @@
 package position
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,20 @@ func packet(change func(*Packet)) *Packet {
 	p := &Packet{VehicleID: "v1", Positions: []Position{{RecordedAt: now, Lat: -23.5, Lon: -46.6}}}
 	change(p)
 	return p
+}
+
+// receive puts the packet through what a request goes through.
+func receive(t *testing.T, sent *Packet) error {
+	t.Helper()
+	body, err := json.Marshal(sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Decode(body)
+	if err != nil {
+		return err
+	}
+	return p.Accept(now)
 }
 
 func TestAccept(t *testing.T) {
@@ -34,7 +49,7 @@ func TestAccept(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := packet(tt.change).Accept(now)
+			err := receive(t, packet(tt.change))
 			if tt.wantErr == "" && err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
