@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
+
 	"github.com/zushw/position-ingest/internal/position"
 )
 
@@ -69,5 +71,40 @@ func TestSaveDoesNotDependOnOrderOrRepetition(t *testing.T) {
 		if err != nil || !ok || got != want {
 			t.Errorf("last position of v%02d = %+v (%v, %v), want %+v", v, got, ok, err, want)
 		}
+	}
+}
+
+// The first two positions of a new vehicle reach two workers at the same time. Neither finds a stored one, both
+// insert, and the loser is refused as a duplicate: if the loser is the newer, it has to be written all the same.
+func TestTheNewerOfTwoFirstPositionsWins(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	older := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Second)
+
+	const rounds, vehicles = 100, 200
+	stale := 0
+	for round := range rounds {
+		var wg sync.WaitGroup
+		for _, at := range []time.Time{older, newer} {
+			packets := make([]position.Packet, vehicles)
+			for v := range packets {
+				packets[v] = position.Packet{VehicleID: fmt.Sprintf("r%03d-%03d", round, v), Positions: []position.Position{{RecordedAt: at}}}
+			}
+			wg.Go(func() {
+				if err := s.Save(ctx, packets); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		n, err := s.last.CountDocuments(ctx, bson.D{{Key: "t", Value: older}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stale = int(n)
+	}
+	if stale > 0 {
+		t.Errorf("%d of %d vehicles were left with the older position", stale, rounds*vehicles)
 	}
 }

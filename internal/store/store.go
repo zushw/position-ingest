@@ -73,7 +73,7 @@ func (s *Store) Save(ctx context.Context, packets []position.Packet) error {
 	}
 	// Unordered, so one repeated position does not stop the ones after it.
 	_, err := s.history.InsertMany(ctx, docs, options.InsertMany().SetOrdered(false))
-	if err := ignoreDuplicates(err); err != nil {
+	if _, err := duplicates(err); err != nil { // a duplicate is a position we already have
 		return fmt.Errorf("save history: %w", err)
 	}
 	if !s.lastPosition {
@@ -83,34 +83,58 @@ func (s *Store) Save(ctx context.Context, packets []position.Packet) error {
 }
 
 func (s *Store) saveLast(ctx context.Context, newest map[string]reading) error {
-	writes := make([]mongo.WriteModel, 0, len(newest))
-	for vehicle, r := range newest {
-		// Matches only an older position. When the stored one is newer nothing matches, the upsert tries
-		// to insert, and the vehicle's _id refuses it: that refusal is the "keep the newer one" rule.
-		writes = append(writes, mongo.NewUpdateOneModel().
-			SetFilter(bson.D{{Key: "_id", Value: vehicle}, {Key: "t", Value: bson.D{{Key: "$lt", Value: r.RecordedAt}}}}).
-			SetUpdate(bson.D{{Key: "$set", Value: bson.D{{Key: "t", Value: r.RecordedAt}, {Key: "lat", Value: r.Lat}, {Key: "lon", Value: r.Lon}}}}).
-			SetUpsert(true))
+	readings := make([]reading, 0, len(newest))
+	for _, r := range newest {
+		readings = append(readings, r)
 	}
-	_, err := s.last.BulkWrite(ctx, writes, options.BulkWrite().SetOrdered(false))
-	if err := ignoreDuplicates(err); err != nil {
+	// Matches only an older position. When nothing matches, the upsert tries to insert, and the vehicle's _id
+	// refuses it if there is one stored already.
+	_, err := s.last.BulkWrite(ctx, lastWrites(readings, true), options.BulkWrite().SetOrdered(false))
+	refused, err := duplicates(err)
+	if err != nil {
 		return fmt.Errorf("save last positions: %w", err)
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	// Refused means there is a stored position, not that it is the newer one: another worker may have inserted
+	// an older one after we looked. It exists now, so a plain update settles which stays.
+	again := make([]reading, len(refused))
+	for i, index := range refused {
+		again[i] = readings[index]
+	}
+	if _, err := s.last.BulkWrite(ctx, lastWrites(again, false), options.BulkWrite().SetOrdered(false)); err != nil {
+		return fmt.Errorf("save last positions again: %w", err)
 	}
 	return nil
 }
 
-// ignoreDuplicates drops the error when every write that failed was already there.
-func ignoreDuplicates(err error) error {
+func lastWrites(readings []reading, upsert bool) []mongo.WriteModel {
+	writes := make([]mongo.WriteModel, len(readings))
+	for i, r := range readings {
+		writes[i] = mongo.NewUpdateOneModel().
+			SetFilter(bson.D{{Key: "_id", Value: r.Vehicle}, {Key: "t", Value: bson.D{{Key: "$lt", Value: r.RecordedAt}}}}).
+			SetUpdate(bson.D{{Key: "$set", Value: bson.D{{Key: "t", Value: r.RecordedAt}, {Key: "lat", Value: r.Lat}, {Key: "lon", Value: r.Lon}}}}).
+			SetUpsert(upsert)
+	}
+	return writes
+}
+
+// duplicates returns which writes were refused because the document was already there. Any other failure comes
+// back as the error.
+func duplicates(err error) ([]int, error) {
 	var bulk mongo.BulkWriteException
 	if !errors.As(err, &bulk) || bulk.WriteConcernError != nil {
-		return err
+		return nil, err
 	}
-	for _, e := range bulk.WriteErrors {
+	refused := make([]int, len(bulk.WriteErrors))
+	for i, e := range bulk.WriteErrors {
 		if e.Code != duplicateKey {
-			return err
+			return nil, err
 		}
+		refused[i] = e.Index
 	}
-	return nil
+	return refused, nil
 }
 
 // Last returns the newest position of a vehicle, or false when there is none.
