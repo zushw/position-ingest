@@ -1,67 +1,73 @@
 # What happens when a part goes away
 
-Measured on 2026-12-23 with `sh load/failures.sh`, commit `c673033`; the rows marked (2) with `363bf52`, the one before. Every confirmed position is looked up in the database, one
-by one.
+Measured on 2026-12-23 with `sh load/failures.sh`, commit `81a6b50`. Every confirmed position is looked up in the database, one by
+one.
 
 **The computer:** Intel i5-12450HX (12 logical cores), 32 GB, Windows 11; Docker with 4 cores and 4 GB. The load generator
-runs inside the same Docker and takes its share. The database held about 10 million positions at the start and 17 million at
+runs inside the same Docker and takes its share. The database held about 24 million positions at the start and 31 million at
 the end. One position per packet, 50,000 vehicles, 2,048 connections, simulated data.
 
-**How to read it:** each run starts with a control in which nothing goes away, and is thrown out when the control delivers
-less than 95% of the rate. "Away" is from the command that takes the part away until it takes connections again.
+**How to read it:** each set of runs starts with a control in which nothing goes away, and is thrown out when the control
+delivers less than 95% of the rate. "Away" is from the command that takes the part away until it takes connections again.
+"Caught up" is when less than a second of load was waiting, for good, with the load still on.
 
 ## 5,000 positions a second
 
 | Part | Away | Refused with `503` | No answer | Longest queue | Caught up after | Confirmed and missing |
 |---|---|---|---|---|---|---|
-| MongoDB stopped | 67 s | 0 | 0 | 328,169 | 18 s | **0** of 1,025,000 |
-| MongoDB frozen (2) | 66 s | 0 | 24 (1) | 319,258 | 44 s | **0** of 1,024,976 |
-| RabbitMQ stopped (2) | 72 s | 362,937 | 0 | 464 | — | **0** of 362,063 |
-| Processor killed (2) | 8 s | 0 | 0 | 31,537 | 7 s | **0** of 145,000 |
-| MongoDB killed (2) | 14 s | 0 | 0 | 57,132 | 3 s | **0** of 145,000 |
-| RabbitMQ killed (2) | 11 s | 54,114 | 0 | 1,375 | — | **0** of 90,886 |
-| Receiver killed (2) | 6 s | 0 | 1,323 | 0 | — | **0** of 143,677 |
+| MongoDB stopped | 68 s | 0 | 0 | 336,481 | 29 s | **0** of 1,025,000 |
+| MongoDB frozen | 65 s | 0 | 0 | 315,087 | 51 s | **0** of 1,025,000 |
+| MongoDB killed, five times | 12 to 25 s | 2,048 in one of them | 0 | 97,047 | 3 s and 5 s; three runs ended before | **0** of 722,952 |
+| RabbitMQ stopped | 79 s | 382,670 | 0 | 17,676 | 13 s | **0** of 342,330 |
+| RabbitMQ killed | 16 s | 76,715 | 0 | 5,832 | 2 s | **0** of 68,285 |
+| Processor killed | 9 s | 0 | 0 | 34,632 | 5 s | **0** of 145,000 |
+| Receiver killed | 7 s | 0 | 1,181 | 17,407 | 10 s | **0** of 143,819 |
 
-Nothing was set aside in any of them. "Caught up" is when less than a second of load was waiting, with the load still on.
+Nothing was set aside in any of them.
 
 - **With the database away the devices notice nothing.** The queue takes everything, and empties when the database is back.
-- **With the broker away every device is told to try later**, and packets were taken again 1.5 s after it took connections.
+- **With the broker away every device is told to try later**, and packets were taken again as soon as it took connections.
 - **Only the death of the receiver leaves requests without an answer**: there is nobody to give one. A device sends again
   what was not confirmed.
-
-(1) All in the same tenth of a second, a minute after the return: the receiver was closing idle connections as those
-requests arrived. Fixed after this run, and the first row was measured with the fix.
+- The 2,048 refusals came in the same instant, one for each connection, while the database was recovering. The database took
+  longer to come back at each of the five kills, from 12 s to 25 s.
 
 ## 10,000 positions a second
 
 | Part | Away | Refused with `503` | No answer | Longest queue | Caught up after | Confirmed and missing |
 |---|---|---|---|---|---|---|
-| MongoDB stopped | 69 s | 30,024 | 0 | 628,784 | 78 s | **0** of 2,019,976 |
+| MongoDB stopped | 70 s | 204,523 | 0 | 773,112 | **not with the load on**; 58 s after it ended | **0** of 1,845,477 |
 
-The refusals are three seconds together, near the end of the absence: the broker reached its memory limit and closed the
-door until it had written part of the queue to disk. The devices were told to try later.
+**At this rate the system does not recover from a minute without the database while the load goes on.** The queue was still
+growing two minutes after the return, and the broker reached its memory limit twice, which is most of the refusals. Nothing
+was lost, and one device in ten was told to try later.
+
+An earlier version, with MongoDB alone instead of in a replica set and with 13 million positions stored, caught up in 78 s.
+The set writes everything twice, and is there because the lone database lost what it had confirmed
+([`durability.md`](durability.md)). How much of the difference is the set and how much is the size of the database was not
+taken apart. That is for Stages 1.3 and 1.4.
 
 ## The queue full
 
-MongoDB stopped for 226 s at 5,000 a second, until the queue held its million messages.
+MongoDB stopped for 229 s at 5,000 a second, until the queue held its million messages.
 
-- It stopped at 1,000,206 messages, and 94,522 packets were refused with `503`. None was left without an answer.
-- Of the 1,055,478 positions confirmed, **none is missing**.
-- The first 11 s of the refusals were the memory limit of the broker, with some 700,000 messages waiting, and not yet the
-  limit of the queue. The broker never went over its 1 GiB.
-- The million was saved within about 35 s of the return.
+- It stopped at 1,000,141 messages, and 96,896 packets were refused with `503`. None was left without an answer.
+- Of the 1,053,104 positions confirmed, **none is missing**.
+- The million was saved a little over a minute after the return.
+- The first 5 s of the refusals were the memory limit of the broker, and not yet the limit of the queue.
 
 ## What the runs found
 
-- The broker went over its memory limit while it emptied 345,000 messages, and refused everybody for a second. It has
-  1 GiB now, instead of 768 MiB.
-- The computer matters as much as the design: the same stop took 18 s to recover on a quiet machine, 67 s with another
-  project building its image next to it, and over 75 s in the first try. The rows above are from quiet runs, except the
-  frozen database, which had the end of that build beside it.
+- **A real loss.** One kill of the database in five lost 48 confirmed positions. See [`durability.md`](durability.md).
+- **A limit of 3 s dropped good connections** to a broker that was only busy, and 48,000 packets of a million were refused or
+  got no answer. The receiver now looks for signs of life instead.
+- **The broker went over its memory** while it emptied 345,000 messages. It has 1 GiB now, instead of 768 MiB.
+- **The computer matters as much as the design.** With another project busy beside it, the same runs refused up to 11,000
+  packets. The tables are from quiet runs.
 
 ## What this does not prove
 
 - **A power cut.** `kill -9` ends a program, and the system still writes what it had been given. There is one copy of each
   part, so a lost disk is lost data.
 - **That devices send again.** The generator counts what was refused and does not repeat it.
-- **Speed.** These rates were chosen to leave room to recover. The ceiling is the subject of Stages 1.3 and 1.4.
+- **Speed.** The runs last a few minutes. Holding a rate for ten minutes is Stage 1.3.

@@ -4,9 +4,9 @@
 
 ## In flight
 
-Nothing in flight. Stages 1.1 and 1.2 are done, in four branches one on top of the other, all waiting to enter `develop`:
-`chore/harness`, `fix/stage-1-1-review`, `feat/stage-1-2-failures` and `fix/hold-nothing-while-the-database-is-away`. Next is Stage 1.3, `measurement`: a position can be
-read back, and the target is held for ten minutes with a full database.
+Nothing in flight. Stages 1.1 and 1.2 are done, in branches one on top of the other, all waiting to enter `develop`. The last
+one, `fix/what-mongodb-confirms-is-kept`, holds everything. Next is Stage 1.3, `measurement`: a position can be read back,
+and the target is held for ten minutes with a full database.
 
 ## Deploy obligations
 
@@ -14,17 +14,19 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- The merge of the four branches into `develop`.
+- MongoDB as a replica set of one member (ADR 1.2.0003): it was needed to keep what is confirmed, and it costs speed.
+- The merge into `develop`.
 - The GitHub repository: created only when the owner says so.
 
 ## Uncorrected findings
 
-- **The runs in `docs/load/failures.md` with the database away are from before ADR 1.2.0002** (the processor holds messages
-  only while the database works). They are to be taken again, when the computer is free.
-- **The memory limit of the broker acts before the limit of the queue**, near 700,000 messages. Nothing is lost: both refuse
-  with `503`. To decide in Stage 1.4.
+- **At 10,000 positions a second the system does not recover from a minute without the database while the load goes on.**
+  Nothing is lost, and one device in ten is told to try later. Stage 1.3 decides whether the target stands.
+- **The memory limit of the broker acts before the limit of the queue.** Both refuse with `503` and lose nothing. Stage 1.4.
+- **MongoDB alone loses what it confirmed when killed, and the cause is not known**: `../load/durability.md`. Avoided, not
+  explained.
 - **`tools/go-junit.mjs` can hide a test that kills the whole program** when another of the same package was already failing.
-  The Go pack of the harness has it fixed; the copy here is replaced when the pack is merged there.
+  The Go pack of the harness has it fixed; the copy here is to be replaced.
 
 ## Pointers
 

@@ -150,6 +150,13 @@ Order: 1 first, because the other runs need its report to be right; 6 last, beca
 - `[finding]` The memory limit of the broker acts before the limit of the queue, near 700,000 messages. Both refuse with
   `503` and lose nothing. Stage 1.4, which looks for the first part to give way, is where to decide on it.
 
+- `[finding]` After the Stage closed, repeating the runs on a quiet computer showed two defects that the reviews had not: a
+  limit of 3 s dropped good connections to a busy broker, and a MongoDB that runs alone loses what it confirmed when it is
+  killed. Both are fixed, with ADR 1.2.0003 (MongoDB runs as a replica set, even with one member) for the second. The
+  evidence below is from the runs made after that.
+- `[finding]` At 10,000 a second the system no longer recovers from a minute without the database while the load goes on.
+  Stage 1.3 has to say whether the target stands.
+
 ### Audit
 
 The `reviewer` read the diff without this plan. It found five serious defects and seven that mattered; each was reproduced
@@ -157,9 +164,9 @@ by a failing test or by a run, and fixed. The full suite, with the services and 
 
 | Criterion | Evidence |
 |---|---|
-| With MongoDB stopped for 60 s, and frozen … | docs/load/failures.md: 0 refused in both; 24 requests without an answer in the frozen one, from another cause, fixed |
-| The same at 10,000 … | docs/load/failures.md: nothing lost, 78 s to catch up, 3 s of refusals |
-| With the broker away for 60 s … | docs/load/failures.md: 362,937 of `503`, none without an answer, and `202` again after 1.5 s |
+| With MongoDB stopped for 60 s, and frozen … | docs/load/failures.md: 0 refused in both |
+| The same at 10,000 … | docs/load/failures.md: nothing lost, and **it does not catch up with the load on** |
+| With the broker away for 60 s … | docs/load/failures.md: 382,670 of `503`, none without an answer, and `202` again as soon as it took connections |
 | A full queue refuses … | docs/load/failures.md for the messages, `TestAFullQueueKeepsWhatItAccepted` for the bytes |
 | Each of the four parts killed … | docs/load/failures.md |
 | A processor asked to stop … | `TestAStopWithTheDatabaseAwayLeavesTheMessagesInTheQueue`, `TestAStopDoesNotWaitForAFrozenBroker`, `TestCloseDoesNotWaitForAFrozenDatabase` |
