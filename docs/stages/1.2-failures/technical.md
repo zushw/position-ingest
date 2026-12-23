@@ -11,18 +11,18 @@ Stage 1.1 (section *What the attack showed*). Two of its solutions fell, two cha
 
 | # | Task | Status | Commit |
 |---|---|---|---|
-| 1 | The generator does not mistake a clock for a restart, and knows when the machine is busy | pending | — |
-| 2 | The processor waits for the database | pending | — |
-| 3 | Both services stay up while the broker is away | pending | — |
-| 4 | The queue has a limit in bytes, and refused devices do not come back together | pending | — |
-| 5 | Acknowledge only after saving | pending | — |
-| 6 | Failures under load, in one command | pending | — |
-| 7 | Audit | pending | — |
+| 1 | The generator does not mistake a clock for a restart, and knows when the machine is busy | done | `091aa39` |
+| 2 | The processor waits for the database | done | `42c97d2` |
+| 3 | Both services stay up while the broker is away | done | `f93b67c` |
+| 4 | The queue has a limit in bytes, and refused devices do not come back together | done | `152cdfa` |
+| 5 | Acknowledge only after saving | done | `7dacfdc` |
+| 6 | Failures under load, in one command | in progress: the script is ready (`c9d4aa3`), the runs wait for a free computer | — |
+| 7 | Audit | in progress | — |
 | 8 | Documentation closing | pending | — |
 
-**Decisions closed after approval:** —
-**`[deviation]` / `[finding]` accumulated:** —
-**Waiting on the human:** approval of this plan.
+**Decisions closed after approval:** the four proposals were approved by the owner on 2026-12-23.
+**`[deviation]` / `[finding]` accumulated:** see *Post-execution*.
+**Waiting on the human:** some twenty minutes of a free computer for the runs of task 6.
 
 ## Problem
 
@@ -130,4 +130,13 @@ Order: 1 first, because the other runs need its report to be right; 6 last, beca
 
 ## Post-execution
 
-- —
+- `[deviation]` Each try to save lasts up to 30 s and not 5 s. A batch may hold 50,000 positions, and on a busy machine a
+  try cut at 5 s could fail again and again without ever finishing. The driver also uses that time to notice that the
+  database is back. A stop still ends in time: a try under way then has 5 s.
+- `[deviation]` The pauses live in `internal/retry` and not in `cmd/processor`: the connection to the broker uses them too.
+- `[deviation]` The load generator watches the length of the queue, which the plan left to the script: the broker's own
+  command starts an Erlang machine each time.
+- `[finding]` The stop could hang for good: closing the channel raced with cancelling it, and one took the broker's answer to
+  the other. Fixed in `42c97d2`. A first explanation was wrong, and its patch was taken out.
+- `[finding]` The health checks of the broker and of the database took up to three cores on a busy computer, and the
+  measurements of Stage 1.1 were taken with them running. Fixed in `5707678`; those numbers are to be taken again.
