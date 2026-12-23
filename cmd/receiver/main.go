@@ -16,7 +16,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/zushw/position-ingest/internal/config"
 	"github.com/zushw/position-ingest/internal/position"
@@ -45,18 +44,21 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	conn, err := amqp.Dial(config.String("AMQP_URL", "amqp://app:app@localhost:5672/"))
-	if err != nil {
-		return err
+	channels := config.Int("PUBLISH_CHANNELS", 8)
+	if channels < 1 {
+		return fmt.Errorf("PUBLISH_CHANNELS is %d, need at least 1", channels)
 	}
-	defer conn.Close()
-	pub, err := queue.NewPublisher(conn, queue.Positions, config.Int("PUBLISH_CHANNELS", 8))
-	if err != nil {
-		return err
-	}
+	// The broker outlives the signal to stop: requests already here still wait for its answer.
+	brokerCtx, letGo := context.WithCancel(context.WithoutCancel(ctx))
+	defer letGo()
+	broker, gone := &link{}, make(chan struct{})
+	go func() {
+		broker.keep(brokerCtx, config.String("AMQP_URL", "amqp://app:app@localhost:5672/"), queue.Positions, channels)
+		close(gone)
+	}()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/positions", receive(pub))
+	mux.HandleFunc("POST /v1/positions", receive(broker))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.Handle("GET /metrics", promhttp.Handler())
 	srv := &http.Server{Addr: config.String("ADDR", ":8080"), Handler: mux, ReadTimeout: 10 * time.Second}
@@ -67,15 +69,14 @@ func run(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
-		// Requests already here still get their answer from the broker.
-		shutdown, cancel := context.WithTimeout(context.Background(), 2*confirmTimeout)
+		shutdown, cancel := context.WithTimeout(context.Background(), confirmTimeout+time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdown)
+		err := srv.Shutdown(shutdown)
+		letGo()
+		<-gone
+		return err
 	case err := <-failed:
 		return err
-	case err := <-pub.Failed():
-		// Start again with a new connection and the queue declared; whoever got no answer sends again.
-		return fmt.Errorf("lost the broker: %w", err)
 	}
 }
 

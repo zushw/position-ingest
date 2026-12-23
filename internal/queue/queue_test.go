@@ -4,15 +4,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
-	"net"
-	"net/url"
 	"os"
 	"sync"
 	"testing"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+
+	"github.com/zushw/position-ingest/internal/brokertest"
 )
 
 func brokerURL(t *testing.T) string {
@@ -91,10 +90,10 @@ func TestPublishFailsWhenTheQueueIsGone(t *testing.T) {
 // A broker out of memory or disk stops reading. The caller still gets its answer on time.
 func TestPublishReturnsOnTimeWhenTheBrokerStopsReading(t *testing.T) {
 	q, _ := newQueue(t)
-	address, stall, cut := stallingProxy(t)
-	defer cut() // closing a connection that is stuck gets stuck too
-	p := publisher(t, address, q)
-	stall()
+	proxy := brokertest.NewProxy(t, brokerURL(t))
+	defer proxy.Cut() // closing a connection that is stuck gets stuck too
+	p := publisher(t, proxy.URL, q)
+	proxy.Freeze()
 
 	const limit = 500 * time.Millisecond
 	ctx, cancel := context.WithTimeout(t.Context(), limit)
@@ -114,57 +113,5 @@ func TestPublishReturnsOnTimeWhenTheBrokerStopsReading(t *testing.T) {
 		case <-late:
 			t.Fatalf("%d of %d calls had no answer in time", cap(answers)-i, cap(answers))
 		}
-	}
-}
-
-// stallingProxy forwards to the broker until stall is called, and from then on reads nothing from the client. cut
-// closes both sides.
-func stallingProxy(t *testing.T) (address string, stall, cut func()) {
-	t.Helper()
-	broker, err := url.Parse(brokerURL(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	brokerHost := broker.Host
-	stalled, done := make(chan struct{}), make(chan struct{})
-	go func() {
-		client, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		server, err := net.Dial("tcp", brokerHost)
-		if err != nil {
-			_ = client.Close()
-			return
-		}
-		go func() {
-			<-done
-			_, _ = client.Close(), server.Close()
-		}()
-		go func() { _, _ = io.Copy(client, server) }()
-		buf := make([]byte, 4096)
-		for {
-			n, err := client.Read(buf)
-			if err != nil {
-				return
-			}
-			select {
-			case <-stalled:
-				return
-			default:
-			}
-			if _, err := server.Write(buf[:n]); err != nil {
-				return
-			}
-		}
-	}()
-	broker.Host = listener.Addr().String()
-	return broker.String(), func() { close(stalled) }, func() {
-		close(done)
-		_ = listener.Close()
 	}
 }

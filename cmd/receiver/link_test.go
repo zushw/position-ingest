@@ -1,0 +1,78 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+
+	"github.com/zushw/position-ingest/internal/brokertest"
+	"github.com/zushw/position-ingest/internal/queue"
+)
+
+func TestWithoutABrokerTheDeviceIsToldToTryLater(t *testing.T) {
+	address := os.Getenv("TEST_AMQP_URL")
+	if address == "" {
+		t.Skip("TEST_AMQP_URL is not set")
+	}
+	q := queue.Queue{Name: fmt.Sprintf("test_link_%d", time.Now().UnixNano()), MaxLength: 1000}
+	t.Cleanup(func() {
+		conn, err := amqp.Dial(address)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		if ch, err := conn.Channel(); err == nil {
+			_, _ = ch.QueueDelete(q.Name, false, false, false)
+			_, _ = ch.QueueDelete(q.Dead(), false, false, false)
+		}
+	})
+	broker := brokertest.NewProxy(t, address)
+	l := &link{}
+	send := func() int {
+		w := httptest.NewRecorder()
+		receive(l)(w, httptest.NewRequest(http.MethodPost, "/v1/positions", strings.NewReader(valid())))
+		return w.Code
+	}
+	// becomes waits for an answer, and fails on any that is neither it nor 503.
+	becomes := func(want int, limit time.Duration) {
+		t.Helper()
+		start := time.Now()
+		for got := send(); got != want; got = send() {
+			if got != http.StatusServiceUnavailable && got != http.StatusAccepted {
+				t.Fatalf("answer %d", got)
+			}
+			if time.Since(start) > limit {
+				t.Fatalf("no %d after %s", want, limit)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	if got := send(); got != http.StatusServiceUnavailable {
+		t.Fatalf("answer %d before there is a broker", got)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() {
+		l.keep(ctx, broker.URL, q, 2)
+		close(ended)
+	}()
+	becomes(http.StatusAccepted, 5*time.Second)
+	broker.Cut()
+	becomes(http.StatusServiceUnavailable, time.Second)
+	broker.Restore()
+	becomes(http.StatusAccepted, 5*time.Second)
+	stop()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatal("did not stop")
+	}
+}

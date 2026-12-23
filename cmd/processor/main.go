@@ -116,25 +116,44 @@ func run(ctx context.Context) error {
 		return nil // asked to stop while waiting
 	}
 	defer db.Close(context.Background())
-	conn, err := amqp.Dial(config.String("AMQP_URL", "amqp://app:app@localhost:5672/"))
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-
 	log.Printf("processing with %+v", cfg)
+	queue.Keep(ctx, config.String("AMQP_URL", "amqp://app:app@localhost:5672/"), func(ctx context.Context, conn *amqp.Connection) error {
+		return process(ctx, conn, queue.Positions, db, cfg)
+	})
+	return nil
+}
+
+// process runs the workers over one connection. It returns nil when ctx ends, and an error when the connection is no
+// longer good.
+func process(ctx context.Context, conn *amqp.Connection, q queue.Queue, db saver, cfg settings) error {
+	session, end := context.WithCancel(ctx)
+	defer end()
+	// Without the connection, a worker insisting with the database holds a batch it can no longer acknowledge.
+	closed := conn.NotifyClose(make(chan *amqp.Error, 1))
+	go func() {
+		<-closed
+		end()
+	}()
+
 	done := make(chan error, cfg.workers)
 	for i := range cfg.workers {
-		go func() { done <- work(ctx, conn, queue.Positions, db, cfg, fmt.Sprintf("worker-%d", i)) }()
+		go func() { done <- work(session, conn, q, db, cfg, fmt.Sprintf("worker-%d", i)) }()
 	}
-	var errs error
+	var first error
 	for range cfg.workers {
-		if err := <-done; err != nil && errs == nil {
-			errs = err
-			conn.Close() // the others stop too, and what they had not confirmed goes back to the queue
+		if err := <-done; err != nil && first == nil {
+			first = err
+			end()
 		}
 	}
-	return errs
+	switch {
+	case ctx.Err() != nil:
+		return nil
+	case first != nil:
+		return first
+	default:
+		return errors.New("the connection was closed")
+	}
 }
 
 // saver is the database, seen from here.

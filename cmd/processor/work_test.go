@@ -11,6 +11,7 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"github.com/zushw/position-ingest/internal/brokertest"
 	"github.com/zushw/position-ingest/internal/position"
 	"github.com/zushw/position-ingest/internal/queue"
 	"github.com/zushw/position-ingest/internal/store"
@@ -197,4 +198,33 @@ func TestAStopWithTheDatabaseAwayLeavesTheMessagesInTheQueue(t *testing.T) {
 		t.Fatal("the worker did not stop")
 	}
 	eventually(t, "20 messages back in the queue", func() bool { return waiting(t, conn, q.Name) == 20 })
+}
+
+func TestProcessingGoesOnWhenTheBrokerComesBack(t *testing.T) {
+	conn, q, db := services(t)
+	broker := brokertest.NewProxy(t, os.Getenv("TEST_AMQP_URL"))
+	publish(t, conn, q, 20)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	ended := make(chan struct{})
+	go func() {
+		queue.Keep(ctx, broker.URL, func(ctx context.Context, conn *amqp.Connection) error {
+			return process(ctx, conn, q, db, settings{workers: 2, batch: 10, prefetch: 20, wait: 10 * time.Millisecond})
+		})
+		close(ended)
+	}()
+	saved := func(want int64) func() bool {
+		return func() bool {
+			n, err := db.CountPrefix(t.Context(), "v")
+			return err == nil && n == want
+		}
+	}
+	eventually(t, "the first 20 saved", saved(20))
+	broker.Cut()
+	publish(t, conn, q, 40) // 20 of them again
+	broker.Restore()
+	eventually(t, "the other 20 saved", saved(40))
+	stop()
+	<-ended
+	eventually(t, "nothing left in the queue", func() bool { return waiting(t, conn, q.Name) == 0 })
 }

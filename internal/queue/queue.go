@@ -28,6 +28,8 @@ var (
 	ErrRefused = errors.New("queue refused the message")
 	// ErrGone means there is no queue to take it. A new publisher declares it again.
 	ErrGone = errors.New("the queue does not exist")
+	// ErrAway means there is no connection to the broker now.
+	ErrAway = errors.New("the broker is away")
 	// ErrBlocked means the broker is short of memory or disk and takes nothing from anyone.
 	ErrBlocked = errors.New("the broker is not taking messages")
 )
