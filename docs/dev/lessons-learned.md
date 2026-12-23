@@ -47,6 +47,7 @@ harness's `docs/design/failure-classes.md` — read it once; it is why the check
 
 | # | Date | Phase | What escaped | The check that was born | Where it lives |
 |---|---|---|---|---|---|
+| L1 | 2026-12-23 | audit | Rules were marked LIVE citing tests that passed with the rule broken: one used a fake queue in place of the confirmation it was meant to prove, another missed a race | For each rule marked LIVE: break the line in its *Source* column and run the cited test. Did it fail? | `docs/business-rules/00-INDEX.md` §1 |
 
 <!-- Phases: understanding · questions · plan · execution · audit · documentation · external
      contract · report. One row per lesson; L1, L2, … in order of discovery. -->

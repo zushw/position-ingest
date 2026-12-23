@@ -1,13 +1,13 @@
 ---
 tags: [ingest]
-last_verified_commit: 055e0a5
+last_verified_commit: 04bfb4b
 ---
 
 # The path of a packet
 
 | Step | Where | It goes on only after |
 |---|---|---|
-| 1. HTTP `POST /v1/positions` | `cmd/receiver/main.go`, `receive` | the packet passes `Accept` |
+| 1. HTTP `POST /v1/positions` | `cmd/receiver/main.go`, `receive` | the packet passes `Decode` and `Accept` |
 | 2. Publish | `internal/queue/queue.go`, `Publish` | the broker confirms, within 5 seconds |
 | 3. Answer `202` | `receive` | step 2 |
 | 4. Group | `internal/batch/batch.go`, `Run` | the batch is full, or its first item waited `BATCH_WAIT` |
@@ -28,6 +28,11 @@ One message in the queue is one packet, with 1 to 100 positions.
 ## What bites
 
 - Each worker has a channel of its own, so "acknowledge everything up to here" covers only its own messages.
+- The broker confirms a message even when no queue takes it. `queue.go` publishes as mandatory and looks for what
+  came back; from the first one on, it refuses everything until the receiver starts again.
+- The library's deadline does not cover the write to the socket, so `Publish` waits for it in another goroutine.
+- Deleting the queue loses what is inside it, confirmed or not. To change its limit: stop the receiver, let it
+  empty, then delete.
 - A lost connection ends the process, and Compose starts it again. Nothing reconnects inside.
-- A duplicate key is not an error in `store.go`: in the history it means "already saved", and in the last position
-  it means "the stored one is newer".
+- A duplicate key is not an error in `store.go`. In the history it means "already saved". In the last position it
+  only means "there is one stored", older or newer, so the write is tried once more.

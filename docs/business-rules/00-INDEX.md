@@ -17,6 +17,9 @@ test that proves it.
 | **PENDING** | decision pending | blocked in [90-pending-decisions.md](90-pending-decisions.md) |
 | **AMBIGUOUS** | no concrete value | needs a number before being testable |
 
+A rule is **LIVE** with a test only if that test fails when the line in *Source* is broken. A test that replaces that
+line with a fake proves something else.
+
 Kinds of test: `unit` · `int` (real services) · `contract` (HTTP) · `worker` (redelivery, shutdown) · `conc`
 (concurrency) — [`docs/test-strategy.md`](../test-strategy.md).
 
@@ -27,9 +30,9 @@ Kinds of test: `unit` · `int` (real services) · `contract` (HTTP) · `worker` 
 
 ## 2. Scoreboard
 
-**17 rules** in total — recount with `grep -c '^| BR-' docs/business-rules/[1-8]*.md`.
+**18 rules** in total — recount with `grep -c '^| BR-' docs/business-rules/[1-8]*.md`.
 
 | File | Rules |
 |---|---|
-| `10-receiving.md` | 8 |
+| `10-receiving.md` | 9 |
 | `20-saving.md` | 9 |

@@ -25,3 +25,11 @@
 
 | # | Date | Phase | The case, in full | How it was found | The check, and its tightenings | Where it lives |
 |---|---|---|---|---|---|---|
+
+## L1 — a rule was LIVE, and its test passed with the rule broken
+
+Stage 1.1 was built and its rules written by the same agent, on the same day. "`202` only after the broker confirms"
+cited a test of the HTTP handler with a fake queue that always said yes. The clean-context review removed the wait for
+the confirmation, and the suite stayed green. The same review found a race in the last position that the shuffled test
+passed 40 times out of 40. Both rules read as proven. The check asks the one question neither rereading nor a green
+suite answers: does the test fail when the line is wrong?

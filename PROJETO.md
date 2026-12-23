@@ -106,24 +106,25 @@ vários sistemas lessem os mesmos dados ou se o atraso normal passasse de
 
 ## O que a etapa 1 mostrou
 
-Medições de 10 a 15 segundos, com o banco quase vazio e dados simulados. Servem para escolher a meta,
-não para o README final.
+Medições de 10 a 15 segundos, com o banco quase vazio e dados simulados. Servem para escolher a meta, não para o
+README final. Foram refeitas depois da revisão, com o gerador corrigido.
 
 | Carga pedida | Entregue | Do recebimento à gravação (99%) |
 |---|---|---|
-| 10 mil posições por segundo, uma por pacote (3 vezes) | 9.962 a 9.993 por segundo | 212 a 331 ms |
-| 15 mil posições por segundo, uma por pacote | 13.862 por segundo: passou do limite | 646 ms |
-| 40 mil posições por segundo, cinco por pacote | 39.600 por segundo | 331 ms |
+| 10 mil posições por segundo, uma por pacote (3 vezes) | 9.969 a 9.978 por segundo | 212 a 331 ms |
+| 15 mil posições por segundo, uma por pacote | 13.786 por segundo: passou do limite | 646 ms |
+| 40 mil posições por segundo, cinco por pacote | cerca de 39.750 por segundo | 517 ms |
+| 60 mil posições por segundo, cinco por pacote | cerca de 54.500 por segundo: passou do limite | 1 s |
 
-- Nenhuma posição confirmada faltou no banco em nenhuma execução.
+- Nenhuma posição confirmada faltou no banco, conferindo uma por uma.
 - **A meta fica em 10 mil por segundo.** O teto está perto de 14 mil pacotes por segundo: a folga é pequena.
-- **Pacote pesa mais que posição.** Juntar cinco posições por pacote quadruplicou a vazão.
-- **O processador não é o gargalo.** Ele termina quase junto com o último envio. Falta descobrir o que
-  limita a entrada na fila.
-- **O gerador passou para dentro do Docker.** A passagem de rede do Windows derrubava conexões antes de
-  o sistema chegar ao limite. O custo é ele disputar os 4 núcleos com o sistema.
-- **O número de conexões muda o resultado.** Cada envio espera a fila confirmar; com 256 conexões, o
-  teste media as conexões, não o sistema. Agora são 2.048.
+- **Pacote pesa mais que posição.** Com cinco posições por pacote, o teto em posições é quase quatro vezes maior.
+- **O processador não é o gargalo.** Ele termina quase junto com o último envio. Falta descobrir o que limita a
+  entrada na fila.
+- **O gerador passou para dentro do Docker.** A passagem de rede do Windows derrubava conexões antes de o sistema
+  chegar ao limite. O custo é ele disputar os 4 núcleos com o sistema.
+- **O número de conexões muda o resultado.** Cada envio espera a fila confirmar; com 256 conexões, o teste media as
+  conexões, não o sistema. Agora são 2.048.
 
 ## Limites que o README vai admitir
 
