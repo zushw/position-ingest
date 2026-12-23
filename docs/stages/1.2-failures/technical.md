@@ -2,22 +2,20 @@
 
 ## Why
 
-The system promises that a `202` is kept, and nobody has stopped a part on purpose to see. Today, with MongoDB away,
-the processor exits and starts again in a loop: each round returns its messages as failed deliveries, and
-[after 20 of them](https://www.rabbitmq.com/docs/quorum-queues) the broker moves good positions to the dead letter
-queue. The full queue, the killed processor and the clean stop are written in the code and were never tried.
+The system promises that a `202` is kept. This Stage stops each part on purpose and proves it.
 
-When this Stage merges, each of those cases has a test and a run under load with its result written down.
+The first version of this plan was attacked before approval, at the owner's request, with experiments on the code of
+Stage 1.1 (section *What the attack showed*). Two of its solutions fell, two changed, and one stood.
 
 ## State
 
 | # | Task | Status | Commit |
 |---|---|---|---|
-| 1 | Metrics on a port of their own | pending | — |
+| 1 | The generator does not mistake a clock for a restart, and knows when the machine is busy | pending | — |
 | 2 | The processor waits for the database | pending | — |
-| 3 | A stop that ends on time | pending | — |
-| 4 | Acknowledge only after saving, and deliver again after a kill | pending | — |
-| 5 | A full queue refuses | pending | — |
+| 3 | Both services stay up while the broker is away | pending | — |
+| 4 | The queue has a limit in bytes, and refused devices do not come back together | pending | — |
+| 5 | Acknowledge only after saving | pending | — |
 | 6 | Failures under load, in one command | pending | — |
 | 7 | Audit | pending | — |
 | 8 | Documentation closing | pending | — |
@@ -32,39 +30,61 @@ Four rules are ABSENT: `BR-REC-08` (the queue has a ceiling and refuses above it
 the processor waits), `BR-SAV-07` (a killed processor loses nothing confirmed) and `BR-SAV-08` (a processor asked to
 stop finishes its batch). `BR-SAV-04` (acknowledge only after saving) is true in the code and has no test.
 
+## What the attack showed
+
+Measured on 2026-12-23 with other work running on the machine, so only what does not depend on speed counts.
+
+| Solution | Attack | Result |
+|---|---|---|
+| Insist until the database is back | is there a packet that MongoDB will never take, which would block a worker forever? | **stands**: 1,592 strange packets that the receiver accepts, none refused |
+| idem | is the processor really in a loop today? | **corrected**: not for a short absence. It rode out 25 s stopped and 20 s frozen, because the MongoDB driver waits up to 30 s by itself. The loop starts after that |
+| Refuse when the queue is full | does the limit protect the disk? | **changes**: it counts messages, and one packet may have 100 positions. A million of those is about 7.8 GB |
+| idem | what happens at the edge? | it accepts what was already on its way (500 at once, with a limit of 100), and takes again only when about 80% full |
+| Acknowledge after saving | kill -9 of each part at 1,000 a second | **stands**: nothing confirmed was missing, for the processor, the database, the broker and the receiver |
+| A clean stop as a task of its own | what does it protect, if a kill loses nothing? | **falls**: it only saves repeated work, and it already exists. What remains is that task 2 must not delay it |
+| End and be started again when the broker goes away | what does a device see meanwhile? | **falls**: no answer at all, not `503`, for the whole absence and 7 s more. It breaks BR-REC-07 (the device is told to try later) |
+| Metrics on a port of their own | is the cause of the `404` known? | **falls**: never confirmed, and no `404` appeared in the four kills. With task 3 the services no longer restart together |
+| The numbers of the load generator | — | **defect**: it said "the processor started again" when it had not. The start time comes from a clock that Docker on Windows corrects in jumps |
+| Failures at 10,000 a second | is there room to catch up at the target? | **changes**: the ceiling is near 13,800, so 60 s of absence would take almost three minutes to recover, on a free machine. With the machine busy the same load delivered 2,000 a second with nothing stopped |
+
 ## Locked decisions
 
-- With the database away the processor waits, and positions stay in the queue — the owner's approval of the proposal,
-  2026-12-23.
-- Only what is not a packet goes to the dead letter queue — idem.
-- **Proposed here:** the processor tries to save again **for as long as it takes**, waiting from 100 ms up to 5 s
-  between tries, whatever the database error is. A packet was already checked by `Decode`, so an error is about the
-  database and not about it. The cost: an error that never heals stops the processing, which shows in the log and in a
-  metric, and the full queue then refuses new positions. Alternative: give up after a number of tries, which sends good
-  positions to the dead letter queue.
-- **Proposed here:** when the broker goes away, both services keep **ending and being started again** by Compose,
-  instead of reconnecting inside. It is one path to test instead of two. The cost: requests in progress are cut and have
-  to be sent again. Alternative: reconnect inside, with fewer cuts and more states to explain.
+- With the database away the processor waits, and only what is not a packet goes to the dead letter queue — the owner's
+  approval of the proposal, 2026-12-23.
+- **Proposed here:** it insists for as long as it takes, whatever the error. An error that never heals stops the
+  processing: a metric says since when, and the full queue then refuses. Alternative: give up after some tries, which
+  sends good positions to the dead letter queue.
+- **Proposed here:** when the broker goes away, the process stays up, throws the whole connection away and builds another
+  one, declaring the queue again. Meanwhile the receiver answers `503`. It is one path, the same as a normal start.
+  Alternatives: ending the process, which fell above; the automatic recovery of the library, which brings back channels
+  and consumers one by one and was not tried — more states to explain for the same result.
+- **Proposed here:** the queue holds at most 1,000,000 messages **or 1 GB**, whichever comes first. The queue has to be
+  deleted and created again, which costs nothing while nobody uses the project.
+- **Proposed here:** `Retry-After` is drawn between 5 and 30 s, so that 50,000 devices do not come back in the same second.
 
 ## Out of scope (explicit)
 
 - Sending again what was refused: the load generator counts it and does not retry.
-- Several copies of the broker or of the database; losing a disk or a machine.
-- The two routes that read positions back. They are in the approved scope and had no Stage: they enter at the start of
-  Stage 1.3, where reading under load can be measured.
-- The ten-minute run and the full database: Stage 1.3.
+- Several copies of the broker or of the database; losing a disk or a machine. A `kill -9` ends a program and not the
+  computer: what the system had handed to the disk is still written, so this does not prove a power cut.
+- The two routes that read positions back: start of Stage 1.3.
+- The ten-minute run, the full database and any number for the README: Stage 1.3.
 
 ## Acceptance criteria
 
-- [ ] With MongoDB away for 60 s under 10,000 positions a second, no request is refused, the dead letter queue stays
-      empty, no confirmed position is missing, and the time to catch up is written down — tasks 2, 6
-- [ ] With MongoDB away for longer than the queue holds, new positions get `503`, the memory of every part stays under
-      its limit, and no confirmed position is missing — tasks 5, 6
-- [ ] A processor killed under load and started again leaves no confirmed position missing — tasks 4, 6
-- [ ] A processor asked to stop ends in under 10 s, with the database there or away, and finishes the batch it has when
-      the database is there — task 3
-- [ ] A message is acknowledged only after its batch is saved: a test fails if the two are swapped — task 4
-- [ ] The five rules above are LIVE, each with a test that fails when its line is broken — tasks 2 to 5, 8
+- [ ] With MongoDB stopped for 60 s, and frozen for 60 s, at 5,000 positions a second: no request refused, nothing new in
+      the dead letter queue, nothing confirmed missing, the backlog back to zero with the load still on, and the time it
+      took written down — tasks 2, 6
+- [ ] The same at 10,000, with the result written down whatever it is — task 6
+- [ ] With the broker away for 60 s, every request gets `503` with `Retry-After`, and `202` again within 5 s of its return
+      — tasks 3, 6
+- [ ] A full queue refuses, in messages and in bytes, and takes again after it is read; the memory of every part stays
+      under its limit — tasks 4, 6
+- [ ] Each of the four parts killed under load leaves nothing confirmed missing — tasks 5, 6
+- [ ] A processor asked to stop ends in under 10 s with the database away — task 2
+- [ ] A test fails if the acknowledgement comes before the save — task 5
+- [ ] No report calls a clock correction a restart, and each run of task 6 starts with a control and says when the machine
+      was too busy to believe it — task 1
 
 ## Audit pre-flight
 
@@ -72,38 +92,38 @@ stop finishes its batch). `BR-SAV-04` (acknowledge only after saving) is true in
 |---|---|
 | Isolation boundary | N/A: one owner of the data, no tenants |
 | Authorization | N/A: no routes are added, and the ports stay on the loopback address |
-| Contract | the HTTP answers do not change; the metrics move to port 9090 inside the containers, 8091 outside stays |
-| Persistence | no change of schema or index; the arguments of the queue do not change |
+| Contract | same routes and answers; `Retry-After` varies, and `503` replaces a refused connection |
+| Persistence | no change of schema or index; the queue is deleted and created again with a new argument |
 | Throttle | the refusal of the full queue is what this Stage proves |
 
 ## Tasks
 
 | # | What it does | Files | How to verify |
 |---|---|---|---|
-| 1 | Serve `/metrics` on 9090 in both services. When the containers restarted together, about 4,000 requests got `404`; the likely cause, still to confirm, is the processor answering on the receiver's old address | `cmd/receiver/main.go`, `cmd/processor/main.go`, `compose.yaml` | a request to 8080 of the processor finds nobody; the load report still works |
-| 2 | Save again with growing waits, at the start too; count the tries in a metric | `cmd/processor/main.go`, new `cmd/processor/retry.go` and its test | `unit` on a fake clock with a database that fails and comes back; `worker`: nothing in the dead letter queue |
-| 3 | On a stop, end the wait of task 2 and leave the messages to the queue | `cmd/processor/main.go`, `cmd/processor/work_test.go` | `worker`: stops with a batch half full, and with the database away |
-| 4 | Tests only: swap the acknowledgement and see it fail; cut the connection in the middle of a save | `cmd/processor/work_test.go` | `worker`: everything published is saved once |
-| 5 | Tests only: a queue of 10 messages refuses, then takes again once it is read | `internal/queue/queue_test.go` | `int` |
-| 6 | One script that starts the load, stops a part in the middle and keeps the report | new `load/failures.sh`, new `docs/load/failures.md` | the first three criteria, with the output in the document |
+| 1 | The processor publishes a random identity made at its start; the report compares it. Warn when the clock jumped during the run, since the delays use it. A control run before each scenario | `cmd/processor/main.go`, `cmd/loadgen/report.go` and its test, `cmd/loadgen/main.go` | `unit`: same identity with another start time is not a restart |
+| 2 | Save again until it works, at the start too, with each try limited to 5 s; a metric with how long it has been waiting; the wait ends at once on a stop | `cmd/processor/main.go`, new `cmd/processor/retry.go` and its test, `cmd/processor/work_test.go` | `unit` on a fake clock; `worker`: a stop with the database away |
+| 3 | A loop around the broker session, in both services; the receiver answers `503` while there is none | `cmd/receiver/main.go` and its test, `cmd/processor/main.go` | `int` through a proxy that cuts and comes back: `202`, `503`, `202` |
+| 4 | `x-max-length-bytes`; `Retry-After` drawn at random | `internal/queue/queue.go` and its test, `cmd/receiver/main.go` and its test | `int`: refuses by count and by size, then takes again |
+| 5 | Tests only: a save that fails leaves the message in the queue; a connection cut in the middle of a save delivers it again and it is saved once | `cmd/processor/work_test.go` | swapping the two lines makes it fail |
+| 6 | One script with a control and the scenarios: stop, freeze and kill, each part | new `load/failures.sh`, new `docs/load/failures.md` | the criteria above, with the output in the document |
 
-Order: 1 first, because the other runs need its numbers to be right; 6 last, because it uses all of them.
+Order: 1 first, because the other runs need its report to be right; 6 last, because it uses all of them.
 
 ## Docs to touch
 
 - `docs/business-rules/10-receiving.md`, `docs/business-rules/20-saving.md`, `vault/ingest/ingest.md`,
   `docs/test-strategy.md`, `docs/overview.md` §4, `README.md`, `docs/roadmap/step-1.md`, `docs/dev/state.md`
-- an ADR for the two proposed decisions, if approved
+- an ADR for the session with the broker, and an erratum in ADR 1.1.0002 (the bounded queue) for the limit in bytes
 
 ## Risks and points of attention
 
 - Holding a message for more than 30 minutes makes the broker
-  [cancel the consumer and deliver it again](https://www.rabbitmq.com/docs/consumers); that does not count toward the 20
-  deliveries. The worker then ends and starts again → accepted, and written in the note of the area.
-- The full-queue run sends for longer than 100 s at 10,000 a second, and writes over a gigabyte → once, alone on the
-  machine, with the free disk checked first.
-- MongoDB may confirm a batch and the answer be lost → the batch is saved again and changes nothing (ADR 1.1.0001, the
-  order of arrival does not matter).
+  [cancel the consumer and deliver it again](https://www.rabbitmq.com/docs/consumers); that does not count toward the
+  [20 deliveries](https://www.rabbitmq.com/docs/quorum-queues) after which it leaves the queue. Losing the connection does
+  count → each absence of the broker spends one of the 20, for the messages in hand at that moment.
+- While the backlog lasts, "where is it now" is late by its whole length: the queue is first in, first out → stated in the
+  README; the comparison without the queue is Stage 1.4.
+- The machine is shared → task 6 runs when the owner says it is free, or its numbers are marked as not valid.
 
 ## Post-execution
 

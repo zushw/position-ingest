@@ -13,13 +13,17 @@ None: nothing is deployed.
 
 ## Waiting for a human decision
 
-- The plan of Stage 1.2 ([`technical.md`](../stages/1.2-failures/technical.md)), with two decisions in it: how long the
-  processor insists when the database is away, and whether the services reconnect to the broker or start again.
+- The plan of Stage 1.2 ([`technical.md`](../stages/1.2-failures/technical.md)), rewritten after its
+  first version was attacked with experiments. Four proposals in it are the owner's to decide.
 - The merge of the two branches into `develop`.
 - The GitHub repository: created only when the owner says so.
 
 ## Uncorrected findings
 
+- **The load generator may say that the processor started again when it did not**: it compares a start time that Docker on
+  Windows moves when it corrects its clock. Task 1 of Stage 1.2.
+- **With the broker away the devices get no answer instead of `503`**, because the receiver ends. Task 3 of Stage 1.2.
+- **The limit of the queue does not bound the disk**: it counts messages, whatever their size. Task 4 of Stage 1.2.
 - **A closed publish channel would answer `503` until a restart** — fixed in the code by watching each channel, with no
   test: no ordinary way to trigger it was found.
 - **The harness contradicts itself**: its runbook asks to change the `paths:` of `.claude/rules/testing.md`, and its
