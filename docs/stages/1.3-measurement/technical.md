@@ -15,8 +15,8 @@ publishes the numbers with charts that anyone can draw again.
 | # | Task | Status | Commit |
 |---|---|---|---|
 | 1 | A position is identified by minute, vehicle and moment inside the minute, and there is no other index | done | `cb21a76` |
-| 2 | The generator plays the same vehicles in every run | done | — |
-| 3 | A database with a past, in one command | pending | — |
+| 2 | The generator plays the same vehicles in every run | done | `8c76ece` |
+| 3 | A database with a past, in one command | done | — |
 | 4 | Two routes to read positions back | pending | — |
 | 5 | Reading while saving, and with the database away | pending | — |
 | 6 | Charts drawn from the run | pending | — |
@@ -26,7 +26,7 @@ publishes the numbers with charts that anyone can draw again.
 
 **Decisions closed after approval:** approved on 2026-12-24, with the identity by minute, vehicle and moment inside the minute.
 The old measurement database is not touched: the Stage works in a Compose project of its own, with volumes of its own.
-**`[deviation]` / `[finding]` accumulated:** —
+**`[deviation]` / `[finding]` accumulated:** under *Post-execution*.
 **Waiting on the human:** whether the old measurement database is deleted, choice 5.
 
 ## Problem
@@ -183,4 +183,5 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
 
 ## Post-execution
 
-- —
+- `[deviation]` Task 3: the slow rate of the old index was not measured again; the table under *Problem* has it.
+- `[deviation]` Task 3: the one command is a `fill` service in `compose.yaml`, which the task did not list.
