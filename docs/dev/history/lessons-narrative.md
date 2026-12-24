@@ -95,8 +95,11 @@ The same search asked what the index was for, and found that the identity of the
 ## L10 — the minute was written twice
 
 The identity proposed was minute, vehicle and time, and the time already has the minute. The repetition did no harm that showed,
-so nobody asked what it was for. The simplest way, without the minute, had been put aside with an argument. Measured, it did
-write faster and took seven seconds to read an hour, so the argument was right; but it was worth nothing until then. Putting all
-the ways side by side showed three more things: the minute can stay once and not twice; the advantage in disk of keeping many
-positions in one record came from every position having the same coordinates; and the speed of the present way, given as one
-number, goes from 843 to 10,396 with the state of the disk.
+so nobody asked what it was for. Writing one real record would have shown it.
+
+The correction then made a mistake of its own. The option without the minute had been put aside with a reckoning: to read an
+hour of one vehicle it passes by 36 million records and uses 720. That was right and enough. It was measured all the same, and
+went into the table of the options, where somebody had to spend time on it. A reckoning that rules out by a wide margin ends
+the matter in one line. Measuring is for what it does not settle, and there it was useful: it showed that the advantage in disk of
+keeping many positions in one record came from every position having the same coordinates, and that the speed of the present
+way goes from 843 to 10,396 with the state of the disk.

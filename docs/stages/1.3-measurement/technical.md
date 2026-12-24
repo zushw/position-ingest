@@ -19,7 +19,7 @@ publishes the numbers with charts that anyone can draw again.
 | 3 | A database with a past, in one command | done | `f6ece28` |
 | 4 | Two routes to read positions back | done | `bab9411` |
 | 5 | Reading while saving, and with the database away | done | `25e67b5` |
-| 6 | Charts drawn from the run | done | — |
+| 6 | Charts drawn from the run | done | `4123967` |
 | 7 | The measurements | pending | — |
 | 8 | Audit | pending | — |
 | 9 | Documentation closing | pending | — |
@@ -54,19 +54,18 @@ after a load, when the disk was still writing it, and once 843. The last line ha
 Measured on 2026-12-24 with MongoDB 9.0.9 and 0.75 GB of cache, four writers, batches of 500, each position waiting for the
 disk, the last position saved too, the vehicles arriving mixed and each position with its own coordinates. Only the database was
 running, so the whole system will do less. Each run began with 50 million positions stored and a restart of the database, and
-went as fast as it could for 120 s (20 to 50 s the first line, 100 s the second, 200 s the last, which is a whole period).
+went as fast as it could for 120 s (20 to 50 s the first line, 200 s the last, which is a whole period).
 
 | How the history is kept | Positions a second | Lowest 10 s | 50 million take | One hour of a vehicle, middle and 99% under |
 |---|---|---|---|---|
 | as it is: unique index by vehicle and time | 843 to 10,396 | 150 | 3.1 GB | 138 and 275 ms |
-| time and vehicle | 50,488 | 34,650 | 1.5 GB | **6,959** and 7,784 ms |
 | minute, vehicle and time | 49,226 | 33,150 | 1.5 GB | 13 and 22 ms |
 | **minute, vehicle and moment inside the minute** | **48,338** | 30,650 | 1.4 GB | 14 and 24 ms |
 | one record for each vehicle and minute, positions inside | 33,935 | 24,750 | 1.1 GB | 20 and 34 ms |
 | one record for each vehicle and 10 minutes, positions inside | 24,770 | **10,950** | 1.0 GB | 2 and 6 ms |
 
-- Only the time is the simplest, and reading one vehicle means passing by the 36 million positions of all of them in that hour.
-- The minute beside the whole time says the same thing twice. Without the repetition it is as fast and takes 9% less disk.
+- Ruled out: time and vehicle. Reading an hour of one vehicle passes by the 36 million positions of all of them to use 720.
+- The minute beside the whole time says the same thing twice. Without the repetition the speed is a tie, and it takes 9% less disk.
 - One record for each period writes again, in each save, the positions it already has. With 10 minutes it comes down to the
   target; with one minute it reads no faster than the line in bold, and saves 30% less.
 - An index with a period in front, beside the record, was measured before: with 10 minutes it falls to 3,483 a second, with
