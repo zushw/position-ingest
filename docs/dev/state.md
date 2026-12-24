@@ -1,11 +1,10 @@
-# State — updated on 2026-12-23
+# State — updated on 2026-12-24
 
 > **Rule of this file: state is REPLACED, never appended.** What happened lives in the `git log`.
 
 ## In flight
 
-Nothing in flight. Stages 1.1 and 1.2 are done, in branches one on top of the other, all waiting to enter `develop`. The last
-one, `fix/what-mongodb-confirms-is-kept`, holds everything. Next is Stage 1.3, `measurement`: a position can be read back,
+Nothing in flight. Stages 1.1 and 1.2 are done and in `develop`, on this computer only. Next is Stage 1.3, `measurement`: a position can be read back,
 and the target is held for ten minutes with a full database.
 
 ## Deploy obligations
@@ -14,7 +13,6 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- The merge into `develop`.
 - The GitHub repository: created only when the owner says so.
 
 ## Uncorrected findings
