@@ -155,8 +155,8 @@ Order: 1 first, because the other runs need its report to be right; 6 last, beca
   what it confirmed when it is killed. Both are fixed, with ADR 1.2.0003 (MongoDB is asked for the disk, and not for a
   number of servers) for the second. The evidence below is from runs made after that, with the database in a replica set of
   one; the falls of MongoDB were run again without it.
-- `[finding]` At 10,000 a second the system no longer recovers from a minute without the database while the load goes on.
-  Stage 1.3 has to say whether the target stands.
+- `[finding]` At 10,000 a second the system did not recover from a minute without the database while the load went on, with the
+  database in a replica set. Without it, it recovers in 87 s, in one run.
 
 ### Audit
 
@@ -166,7 +166,7 @@ by a failing test or by a run, and fixed. The full suite, with the services and 
 | Criterion | Evidence |
 |---|---|
 | With MongoDB stopped for 60 s, and frozen … | docs/load/failures.md: 0 refused in both |
-| The same at 10,000 … | docs/load/failures.md: nothing lost, and **it does not catch up with the load on** |
+| The same at 10,000 … | docs/load/failures.md: nothing lost, and it catches up in 87 s with the load on |
 | With the broker away for 60 s … | docs/load/failures.md: 382,670 of `503`, none without an answer, and `202` again as soon as it took connections |
 | A full queue refuses … | docs/load/failures.md for the messages, `TestAFullQueueKeepsWhatItAccepted` for the bytes |
 | Each of the four parts killed … | docs/load/failures.md |

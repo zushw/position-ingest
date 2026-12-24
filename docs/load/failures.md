@@ -1,11 +1,11 @@
 # What happens when a part goes away
 
-Measured on 2026-12-23 with `sh load/failures.sh`, commit `81a6b50`. Every confirmed position is looked up in the database, one by
-one.
+Measured with `sh load/failures.sh`: what happens to MongoDB on 2026-12-24, commit `c7f561b`, and the rest on 2026-12-23, commit
+`81a6b50`, when the database was a replica set of one. Every confirmed position is looked up in the database, one by one.
 
 **The computer:** Intel i5-12450HX (12 logical cores), 32 GB, Windows 11; Docker with 4 cores and 4 GB. The load generator
-runs inside the same Docker and takes its share. The database held about 24 million positions at the start and 31 million at
-the end. One position per packet, 50,000 vehicles, 2,048 connections, simulated data.
+runs inside the same Docker and takes its share. The database held about 24 million positions at the start of the
+first day and 35 million at the end of the second. One position per packet, 50,000 vehicles, 2,048 connections, simulated data.
 
 **How to read it:** each set of runs starts with a control in which nothing goes away, and is thrown out when the control
 delivers less than 95% of the rate. "Away" is from the command that takes the part away until it takes connections again.
@@ -15,9 +15,9 @@ delivers less than 95% of the rate. "Away" is from the command that takes the pa
 
 | Part | Away | Refused with `503` | No answer | Longest queue | Caught up after | Confirmed and missing |
 |---|---|---|---|---|---|---|
-| MongoDB stopped | 68 s | 0 | 0 | 336,481 | 29 s | **0** of 1,025,000 |
-| MongoDB frozen | 65 s | 0 | 0 | 315,087 | 51 s | **0** of 1,025,000 |
-| MongoDB killed, five times | 12 to 25 s | 2,048 in one of them | 0 | 97,047 | 3 s and 5 s; three runs ended before | **0** of 722,952 |
+| MongoDB stopped | 66 s | 0 | 0 | 324,755 | 20 s | **0** of 1,025,000 |
+| MongoDB frozen | 65 s | 0 | 0 | 315,590 | 21 s | **0** of 1,025,000 |
+| MongoDB killed, three times | 10 to 13 s | 0 | 0 | 49,474 | 2 s | **0** of 435,000 |
 | RabbitMQ stopped | 79 s | 382,670 | 0 | 17,676 | 13 s | **0** of 342,330 |
 | RabbitMQ killed | 16 s | 76,715 | 0 | 5,832 | 2 s | **0** of 68,285 |
 | Processor killed | 9 s | 0 | 0 | 34,632 | 5 s | **0** of 145,000 |
@@ -29,13 +29,13 @@ Nothing was set aside in any of them.
 - **With the broker away every device is told to try later**, and packets were taken again as soon as it took connections.
 - **Only the death of the receiver leaves requests without an answer**: there is nobody to give one. A device sends again
   what was not confirmed.
-- **The 2,048 refusals are one for each connection.** The computer stood still for some five seconds, and the receiver says
+- **One earlier kill gave 2,048 refusals, one for each connection.** The computer stood still for some five seconds, and the receiver says
   "try later" when the broker does not confirm in five. Two things show it: the recovery of MongoDB, under way at that
   moment, advanced at 38,000 operations a second instead of 47,000 to 94,000; and stopping the broker for a little over five
   seconds on purpose gives exactly 2,048 refusals. What made the computer stand still is not known. It was not
   the clock, which did not jump in that run, nor another load, since none was running; and it did not happen in five more
   kills. Every run now records the longest pause of the machine and of the disk.
-- **The database took longer to come back at each kill** because it always started from the same point. It writes a complete
+- **In five earlier kills, with the replica set, the database took longer to come back each time**, because it always started from the same point. It writes a complete
   picture of itself every 60 s, and the kills were 37 s apart: it had 106,000 operations to do again, then 253,000, 399,000,
   541,000 and 685,000.
 
@@ -43,15 +43,13 @@ Nothing was set aside in any of them.
 
 | Part | Away | Refused with `503` | No answer | Longest queue | Caught up after | Confirmed and missing |
 |---|---|---|---|---|---|---|
-| MongoDB stopped | 70 s | 204,523 | 0 | 773,112 | **not with the load on**; 58 s after it ended | **0** of 1,845,477 |
+| MongoDB stopped | 66 s | 64,989 | 0 | 648,632 | 87 s | **0** of 1,985,011 |
 
-**At this rate the system does not recover from a minute without the database while the load goes on.** The queue was still
-growing two minutes after the return, and the broker reached its memory limit twice, which is most of the refusals. Nothing
-was lost, and one device in ten was told to try later.
+**The system recovers from a minute without the database while the load goes on.** The refusals lasted 6 s, from the moment
+the broker reached its memory limit until it was below it again, by its own log. Those devices were told to try later.
 
-An earlier version caught up in 78 s, and it was not better: MongoDB was confirming before the disk had the write
-([`durability.md`](durability.md)). What is left to know is how much of the limit is the disk and how much the size of the
-database. That is for Stages 1.3 and 1.4.
+This is one run. With the database in a replica set, the day before, the queue was still growing two minutes after the
+return. How it goes for longer, and with a full database, is for Stages 1.3 and 1.4.
 
 ## The queue full
 
