@@ -233,9 +233,26 @@ func ofPeriod(vehicle string, from, to time.Time) bson.D {
 	return bson.D{{Key: "$or", Value: ranges}}
 }
 
-// CountPrefix counts the positions of every vehicle whose id starts with prefix.
-func (s *Store) CountPrefix(ctx context.Context, prefix string) (int64, error) {
-	return s.history.CountDocuments(ctx, withPrefix(prefix))
+// inTime asks for the positions of every vehicle from from to to, both included. The history is in the order of the
+// minute, so only those minutes are read, and the two ends are cut to the millisecond among what was read.
+func inTime(from, to time.Time) bson.D {
+	first, last := identityOf("", from), identityOf("", to)
+	minutes := func(at time.Time) bson.D { return bson.D{{Key: "m", Value: at}} }
+	side := func(other string, minute time.Time, inside string, milli int32) bson.D {
+		return bson.D{{Key: "$or", Value: bson.A{
+			bson.D{{Key: "_id.m", Value: bson.D{{Key: other, Value: minute}}}},
+			bson.D{{Key: "_id.s", Value: bson.D{{Key: inside, Value: milli}}}},
+		}}}
+	}
+	return bson.D{
+		{Key: "_id", Value: bson.D{{Key: "$gte", Value: minutes(first.Minute)}, {Key: "$lt", Value: minutes(last.Minute.Add(time.Minute))}}},
+		{Key: "$and", Value: bson.A{side("$gt", first.Minute, "$gte", first.Milli), side("$lt", last.Minute, "$lte", last.Milli)}},
+	}
+}
+
+// Count counts the positions of every vehicle from from to to, both included.
+func (s *Store) Count(ctx context.Context, from, to time.Time) (int64, error) {
+	return s.history.CountDocuments(ctx, inTime(from, to))
 }
 
 // Identity is what makes a position unique.
@@ -244,12 +261,11 @@ type Identity struct {
 	RecordedAt time.Time
 }
 
-// Identities lists the positions of every vehicle whose id starts with prefix, by vehicle and then by time.
-func (s *Store) Identities(ctx context.Context, prefix string) iter.Seq2[Identity, error] {
+// Identities lists the positions of every vehicle from from to to, both included, in the order of the history: by
+// minute, then vehicle, then time. The database is not asked for that order, which would make it read everything.
+func (s *Store) Identities(ctx context.Context, from, to time.Time) iter.Seq2[Identity, error] {
 	return func(yield func(Identity, error) bool) {
-		cursor, err := s.history.Find(ctx, withPrefix(prefix), options.Find().
-			SetProjection(bson.D{{Key: "_id", Value: 1}}).
-			SetSort(bson.D{{Key: "_id.v", Value: 1}, {Key: "_id.m", Value: 1}, {Key: "_id.s", Value: 1}}))
+		cursor, err := s.history.Find(ctx, inTime(from, to), options.Find().SetProjection(bson.D{{Key: "_id", Value: 1}}))
 		if err != nil {
 			yield(Identity{}, err)
 			return
@@ -266,8 +282,4 @@ func (s *Store) Identities(ctx context.Context, prefix string) iter.Seq2[Identit
 			yield(Identity{}, err)
 		}
 	}
-}
-
-func withPrefix(prefix string) bson.D {
-	return bson.D{{Key: "_id.v", Value: bson.D{{Key: "$gte", Value: prefix}, {Key: "$lt", Value: prefix + "\uffff"}}}}
 }

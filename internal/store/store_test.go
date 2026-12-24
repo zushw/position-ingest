@@ -66,7 +66,7 @@ func TestSaveDoesNotDependOnOrderOrRepetition(t *testing.T) {
 	}
 	wg.Wait()
 
-	if n, err := s.CountPrefix(ctx, "v"); err != nil || n != vehicles*each {
+	if n, err := s.Count(ctx, base, base.Add(each*time.Second)); err != nil || n != vehicles*each {
 		t.Errorf("history has %d positions (%v), want %d", n, err, vehicles*each)
 	}
 	for v := range vehicles {
@@ -298,4 +298,56 @@ func TestTheHistoryHasNoOtherIndex(t *testing.T) {
 	if len(specs) != 1 || specs[0].Name != "_id_" {
 		t.Errorf("%d indexes, want only the one that is the history", len(specs))
 	}
+}
+
+// The check of a load looks at the time of its run and at nothing else, however much the database has.
+func TestCountAndIdentitiesLookOnlyAtTheTimeAsked(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	from := time.Date(2026, 12, 23, 12, 0, 30, 0, time.UTC)
+	to := from.Add(time.Minute)
+	var packets []position.Packet
+	for _, at := range []time.Time{from.Add(-time.Hour), from.Add(-time.Millisecond), from, from.Add(40 * time.Second), to, to.Add(time.Millisecond), to.Add(time.Hour)} {
+		packets = append(packets, packetAt("b", at), packetAt("a", at))
+	}
+	if err := s.Save(ctx, packets); err != nil {
+		t.Fatal(err)
+	}
+	// In the order of the history: minute, vehicle, moment. 12:00 has one instant asked for, and 12:01 two.
+	want := []Identity{{"a", from}, {"b", from}, {"a", from.Add(40 * time.Second)}, {"a", to}, {"b", from.Add(40 * time.Second)}, {"b", to}}
+	var got []Identity
+	for id, err := range s.Identities(ctx, from, to) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, id)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("identities\n%v\nwant\n%v", got, want)
+	}
+	if n, err := s.Count(ctx, from, to); err != nil || n != int64(len(want)) {
+		t.Errorf("counted %d (%v), want %d", n, err, len(want))
+	}
+	examined := examinedBy(t, s, inTime(from, to))
+	if examined > len(want)+5 { // the two minutes, and not the hour before and after
+		t.Errorf("examined %d records for %d in the time asked", examined, len(want))
+	}
+}
+
+// examinedBy runs the query and says how many records of the history it looked at.
+func examinedBy(t *testing.T, s *Store, filter bson.D) int {
+	t.Helper()
+	var plan struct {
+		Stats struct {
+			Examined int `bson:"totalDocsExamined"`
+		} `bson:"executionStats"`
+	}
+	err := s.history.Database().RunCommand(context.Background(), bson.D{
+		{Key: "explain", Value: bson.D{{Key: "find", Value: "positions"}, {Key: "filter", Value: filter}}},
+		{Key: "verbosity", Value: "executionStats"},
+	}).Decode(&plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan.Stats.Examined
 }

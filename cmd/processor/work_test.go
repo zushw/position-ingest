@@ -173,7 +173,7 @@ func TestADatabaseThatComesBackGetsEverything(t *testing.T) {
 	}()
 
 	eventually(t, "20 positions saved", func() bool {
-		n, err := db.CountPrefix(t.Context(), "v")
+		n, err := everything(t.Context(), db)
 		return err == nil && n == 20
 	})
 	stop()
@@ -229,7 +229,7 @@ func TestProcessingGoesOnWhenTheBrokerComesBack(t *testing.T) {
 	}()
 	saved := func(want int64) func() bool {
 		return func() bool {
-			n, err := db.CountPrefix(t.Context(), "v")
+			n, err := everything(t.Context(), db)
 			return err == nil && n == want
 		}
 	}
@@ -275,7 +275,7 @@ func TestAMessageIsAcknowledgedOnlyAfterItIsSaved(t *testing.T) {
 	defer stop()
 	go func() { _ = process(ctx, conn, q, db, cfg) }()
 	eventually(t, "20 positions saved by the next one", func() bool {
-		n, err := db.CountPrefix(t.Context(), "v")
+		n, err := everything(t.Context(), db)
 		return err == nil && n == 20
 	})
 }
@@ -309,7 +309,7 @@ func TestABatchSavedTwiceIsThereOnce(t *testing.T) {
 		}), cfg)
 	}()
 	eventually(t, "the 20 saved again", func() bool { return again.Load() == 20 })
-	if n, err := db.CountPrefix(t.Context(), "v"); err != nil || n != 20 {
+	if n, err := everything(t.Context(), db); err != nil || n != 20 {
 		t.Errorf("%d positions (%v), want 20", n, err)
 	}
 }
@@ -415,7 +415,7 @@ func TestAStopDoesNotWaitForAFrozenBroker(t *testing.T) {
 		close(ended)
 	}()
 	eventually(t, "20 positions saved", func() bool {
-		n, err := db.CountPrefix(t.Context(), "v")
+		n, err := everything(t.Context(), db)
 		return err == nil && n == 20
 	})
 	broker.Freeze()
@@ -455,4 +455,9 @@ func TestAStopWithManySlowBatchesInHandEndsOnTime(t *testing.T) {
 	case <-time.After(stopGrace + 2*time.Second):
 		t.Fatalf("still there %s after the stop, %d batches later", stopGrace+2*time.Second, len(saving))
 	}
+}
+
+// everything counts the positions of a database that is the test's own.
+func everything(ctx context.Context, db *store.Store) (int64, error) {
+	return db.Count(ctx, time.Unix(0, 0), time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC))
 }

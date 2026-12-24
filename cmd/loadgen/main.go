@@ -49,7 +49,7 @@ func measure() bool {
 	calibrate := flag.Bool("calibrate", false, "only call the health route, to find the limit of the generator itself")
 	flag.Parse()
 
-	p := plan{run: fmt.Sprintf("r%d-", time.Now().Unix()), packetRate: float64(*rate) / float64(*per), per: *per, vehicles: *vehicles}
+	p := plan{packetRate: float64(*rate) / float64(*per), per: *per, vehicles: *vehicles}
 	if err := p.check(); err != nil {
 		log.Fatal(err)
 	}
@@ -59,11 +59,21 @@ func measure() bool {
 		send = func(int) int { return call(client, http.MethodGet, *target+"/healthz", nil) }
 	}
 
+	ctx := context.Background()
+	var db *store.Store
 	var before families
 	var aside int
 	if !*calibrate {
-		before = scrape(*metrics)
 		var err error
+		if db, err = store.Connect(*mongoURI, "positions"); err != nil {
+			log.Fatal(err)
+		}
+		defer db.Close()
+		// The same vehicles send in every run, so only the time tells one run from another.
+		if err := timeIsFree(ctx, db, time.Now().Add(p.recordedAt(0, 0).Sub(p.start))); err != nil {
+			log.Fatal(err)
+		}
+		before = scrape(*metrics)
 		if aside, err = setAside(*amqpURL, queue.Positions); err != nil {
 			log.Fatal(err)
 		}
@@ -97,19 +107,19 @@ func measure() bool {
 	}
 	reportFailures(p, results, samples)
 
-	ctx := context.Background()
-	db, err := store.Open(ctx, *mongoURI, "positions", false)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer db.Close()
-	var confirmed []key
+	sent := make([]key, 0, len(results)*p.per)
+	confirmed := 0
 	for _, r := range results {
-		if r.status == http.StatusAccepted {
-			confirmed = append(confirmed, p.keys(r.packet)...)
+		for _, k := range p.keys(r.packet) {
+			k.confirmed = r.status == http.StatusAccepted
+			if k.confirmed {
+				confirmed++
+			}
+			sent = append(sent, k)
 		}
 	}
-	waited, err := waitUntilSaved(ctx, db, p.run, len(confirmed))
+	from, to := p.recordedAt(0, 0), p.due(len(results)-1)
+	waited, err := waitUntilSaved(ctx, db, from, to, confirmed)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -119,17 +129,34 @@ func measure() bool {
 	}
 	reportProcessor(before, scrape(*metrics))
 
-	lost, err := missing(confirmed, p.stored(ctx, db))
+	lost, others, err := compare(sent, storedKeys(ctx, db, from, to))
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("check     confirmed %d positions, of which missing in the database: %d\n", len(confirmed), lost)
+	fmt.Printf("check     confirmed %d positions, of which missing in the database: %d\n", confirmed, lost)
+	if others > 0 {
+		fmt.Printf("NOT VALID %d positions in the time of this run are not its own: something else was writing\n", others)
+	}
+	if peak, ok := peakMemory(); ok {
+		fmt.Printf("memory    the generator took at most %d MB\n", peak>>20)
+	}
 	asideNow, err := setAside(*amqpURL, queue.Positions)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("set aside %d messages\n", asideNow-aside)
-	return lost == 0 && asideNow == aside
+	return lost == 0 && others == 0 && asideNow == aside
+}
+
+// timeIsFree refuses to start when the database has positions from the moment this run would begin at: they are of a run
+// that is going or ended a moment ago, and one of them could stand where a lost one of this run should.
+func timeIsFree(ctx context.Context, db *store.Store, from time.Time) error {
+	n, err := db.Count(ctx, from, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC))
+	if err == nil && n > 0 {
+		err = fmt.Errorf("the database already has %d positions dated %s or later: two runs cannot share a time; wait for the other to end",
+			n, from.UTC().Format(time.RFC3339Nano))
+	}
+	return err
 }
 
 // run sends packet i when it is due, for every i below total.
@@ -159,7 +186,6 @@ func run(p plan, total, conns int, send func(i int) int) []result {
 
 // plan says which packet is due when, and what is in it.
 type plan struct {
-	run        string // the prefix of every vehicle of this run
 	start      time.Time
 	packetRate float64
 	per        int
@@ -194,7 +220,7 @@ func (p plan) recordedAt(i, k int) time.Time {
 }
 
 func (p plan) body(i int) []byte {
-	packet := position.Packet{VehicleID: fmt.Sprintf("%s%06d", p.run, i%p.vehicles)}
+	packet := position.Packet{VehicleID: vehicleName(p.vehicle(i))}
 	for k := range p.per {
 		packet.Positions = append(packet.Positions, position.Position{
 			RecordedAt: p.recordedAt(i, k),
