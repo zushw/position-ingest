@@ -17,8 +17,8 @@ publishes the numbers with charts that anyone can draw again.
 | 1 | A position is identified by minute, vehicle and moment inside the minute, and there is no other index | done | `cb21a76` |
 | 2 | The generator plays the same vehicles in every run | done | `8c76ece` |
 | 3 | A database with a past, in one command | done | `f6ece28` |
-| 4 | Two routes to read positions back | done | — |
-| 5 | Reading while saving, and with the database away | pending | — |
+| 4 | Two routes to read positions back | done | `bab9411` |
+| 5 | Reading while saving, and with the database away | done | — |
 | 6 | Charts drawn from the run | pending | — |
 | 7 | The measurements | pending | — |
 | 8 | Audit | pending | — |
@@ -190,3 +190,7 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
   2 minutes after now, since no later position is accepted.
 - `[finding]` Task 4: a period that begins long before the oldest position is gone through a few days in each request,
   following `next_from`. Beginning at the oldest position stored would end that; to be decided in the audit.
+- `[finding]` Task 5: an hour of the past is about 55 pages that are not in the cache of the database. With 10 of those
+  reads a second beside 1,000 positions a second, on a computer with another heavy program running, packets slowed down
+  and some got `503`; the same load without reads had none. Task 7 has to measure the reads with the computer free before
+  anything is concluded.

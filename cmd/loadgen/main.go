@@ -46,6 +46,9 @@ func measure() bool {
 	vehicles := flag.Int("vehicles", 50000, "vehicles taking turns")
 	duration := flag.Duration("duration", 30*time.Second, "how long to send")
 	conns := flag.Int("conns", 2048, "connections; too few and the test measures them, not the system")
+	readRate := flag.Float64("reads", 0, "reads per second during the load: in turns a last position and one hour of a vehicle")
+	readsFrom := flag.String("reads-from", "", "the hours read are after this time (RFC 3339); by default, an hour before the start")
+	readsTo := flag.String("reads-to", "", "the hours read are before this time (RFC 3339); by default, the start")
 	calibrate := flag.Bool("calibrate", false, "only call the health route, to find the limit of the generator itself")
 	flag.Parse()
 
@@ -53,6 +56,8 @@ func measure() bool {
 	if err := p.check(); err != nil {
 		log.Fatal(err)
 	}
+	now := time.Now()
+	readPlan := reads{vehicles: *vehicles, from: timeOr(*readsFrom, now.Add(-time.Hour)), to: timeOr(*readsTo, now)}
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: time.Minute, MaxIdleConnsPerHost: *conns, MaxConnsPerHost: *conns}}
 	send := func(i int) int { return call(client, http.MethodPost, *target+"/v1/positions", p.body(i)) }
 	if *calibrate {
@@ -94,12 +99,19 @@ func measure() bool {
 		machine <- [2]worst{pause, disk}
 	}()
 	p.start = time.Now()
+	read := make(chan string, 1)
+	if *readRate > 0 && !*calibrate {
+		go func() { read <- readWhileSending(readPlan, *target, *readRate, p.start, *duration) }()
+	} else {
+		read <- ""
+	}
 	results := run(p, int(p.packetRate*duration.Seconds()), *conns, send)
 	sending := time.Since(p.start)
 	stopWatching()
 	samples := <-watched
 	fmt.Printf("asked     %d positions/s, %.0f packets/s, %d per packet, for %s\n", *rate, p.packetRate, *per, *duration)
 	reportAnswers(results, sending)
+	fmt.Print(<-read)
 	m := <-machine
 	fmt.Printf("machine   stood still for at most %s; slowest sync of the disk %s\n", m[0], m[1])
 	if *calibrate {
@@ -157,6 +169,18 @@ func timeIsFree(ctx context.Context, db *store.Store, from time.Time) error {
 			n, from.UTC().Format(time.RFC3339Nano))
 	}
 	return err
+}
+
+// timeOr reads a time given by hand, and stops on one it cannot read.
+func timeOr(given string, otherwise time.Time) time.Time {
+	if given == "" {
+		return otherwise
+	}
+	t, err := time.Parse(time.RFC3339, given)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return t
 }
 
 // run sends packet i when it is due, for every i below total.

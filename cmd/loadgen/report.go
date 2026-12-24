@@ -27,10 +27,15 @@ func reportAnswers(results []result, sending time.Duration) {
 	if len(took) == 0 {
 		return
 	}
+	fmt.Printf("answer    %s (accepted only)\n", percentiles(took))
+}
+
+// percentiles of times in order, of which there is at least one.
+func percentiles(took []time.Duration) string {
 	at := func(q float64) time.Duration {
 		return took[int(math.Ceil(q*float64(len(took))))-1].Round(100 * time.Microsecond)
 	}
-	fmt.Printf("answer    p50 %s  p95 %s  p99 %s  max %s (accepted only)\n", at(.5), at(.95), at(.99), at(1))
+	return fmt.Sprintf("p50 %s  p95 %s  p99 %s  max %s", at(.5), at(.95), at(.99), at(1))
 }
 
 // acceptedTimes leaves the refusals out: they are quick, and would make a system that refuses look fast.
