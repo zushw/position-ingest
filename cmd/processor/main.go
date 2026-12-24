@@ -97,7 +97,7 @@ func run(ctx context.Context) error {
 	if err := cfg.check(); err != nil {
 		return err
 	}
-	mongoURI, amqpURL := config.String("MONGO_URI", "mongodb://localhost:27017/?directConnection=true"), config.String("AMQP_URL", "amqp://app:app@localhost:5672/")
+	mongoURI, amqpURL := config.String("MONGO_URI", "mongodb://localhost:27017"), config.String("AMQP_URL", "amqp://app:app@localhost:5672/")
 	if err := errors.Join(store.CheckURI(mongoURI), queue.CheckURL(amqpURL)); err != nil {
 		return err
 	}

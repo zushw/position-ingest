@@ -44,16 +44,11 @@ func CheckURI(uri string) error {
 
 // Open connects and makes sure the index exists. With lastPosition false, Save writes only the history.
 func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store, error) {
-	// The disk is asked for in words. Without them the majority waits for the disk or only for the memory, by a setting of
-	// the replica set (writeConcernMajorityJournalDefault) that nothing here would notice.
-	onDisk := true
 	client, err := mongo.Connect(options.Client().ApplyURI(uri).
-		SetWriteConcern(&writeconcern.WriteConcern{W: writeconcern.WCMajority, Journal: &onDisk}))
+		// Only the disk is asked for, and not how many servers: a MongoDB that runs alone does not wait for the disk when it is
+		// asked for a majority. In a replica set the majority is what it adds by itself.
+		SetWriteConcern(writeconcern.Journaled()))
 	if err != nil {
-		return nil, err
-	}
-	if err := mustBeSet(ctx, client); err != nil {
-		(&Store{client: client}).Close()
 		return nil, err
 	}
 	db := client.Database(database)
@@ -80,22 +75,6 @@ func (s *Store) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
 	_ = s.client.Disconnect(ctx)
-}
-
-// mustBeSet refuses a MongoDB that runs alone. Asked for the majority, even with the disk in words, MongoDB starts the sync of its journal and does not
-// wait for it: the waiting is left to the replication (write_concern.cpp, waitForWriteConcern). A lone database has no
-// replication, so it confirms before the write is on the disk, and we would tell the queue to forget what may be lost.
-func mustBeSet(ctx context.Context, client *mongo.Client) error {
-	var hello struct {
-		SetName string `bson:"setName"`
-	}
-	if err := client.Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&hello); err != nil {
-		return fmt.Errorf("ask the database what it is: %w", err)
-	}
-	if hello.SetName == "" {
-		return errors.New("the database is not in a replica set, and alone it may lose what it confirmed")
-	}
-	return nil
 }
 
 // Ready says whether the database answers.

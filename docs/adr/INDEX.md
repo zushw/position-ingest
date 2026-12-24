@@ -23,4 +23,4 @@ top. Template: `templates/adr.md`.
 | [1.1.0002](1_1_0002-bounded-quorum-queue.md) | One bounded quorum queue in RabbitMQ, not Kafka | 1.1 | ingest |
 | [1.2.0001](1_2_0001-start-again-from-nothing.md) | A lost connection to the broker is replaced whole, inside the process | 1.2 | ingest |
 | [1.2.0002](1_2_0002-hold-messages-only-while-the-database-works.md) | The processor holds messages only while the database works | 1.2 | ingest |
-| [1.2.0003](1_2_0003-mongodb-as-a-set-of-one.md) | MongoDB runs as a replica set, even with one member | 1.2 | ingest |
+| [1.2.0003](1_2_0003-ask-mongodb-only-for-the-disk.md) | MongoDB is asked for the disk, and not for a number of servers | 1.2 | ingest |

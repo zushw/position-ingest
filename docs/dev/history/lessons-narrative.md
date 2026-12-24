@@ -75,10 +75,11 @@ the request meant to a database that runs alone. There were two correct ways out
 And the speed that the set seemed to cost was speed that had never been real. It also gave a test that takes a second, where
 the only one before was to kill the database dozens of times.
 
-## L8 — the solution was compared, and not attacked
+## L8 — the database was changed to suit a wrong request
 
-The replica set was chosen by a table where it lost nothing, next to a price measured with a program that wrote only the
-history. Trying to make it fail took an hour. A setting of the set turns the majority into "it is in the memory", and with it
-five kills in five lost confirmed positions, with every check of the system green. With the project's own code the price was a
-quarter of the speed. The reason to refuse the other way did hold, and more precisely than it had been written: what makes it
-lose is not a second server, it is another one taking over.
+The line of the first commit asked for the majority of the servers, with a comment saying that this waits for the disk. When it
+turned out not to, on a database that runs alone, the database became a replica set of one: a service to declare it, a check
+at the start, special addresses. It worked, and from then on the question was how to improve the set and not whether it was
+needed. Even after the cause was known, two solutions were compared and both kept naming a number of servers. Going back to
+the line and asking what it had meant to say gave the answer: only the disk. 74 lines went out and 10 came in, and it holds in
+every arrangement that was tried, where each of the other two failed in one.

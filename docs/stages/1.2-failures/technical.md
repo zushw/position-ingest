@@ -151,9 +151,10 @@ Order: 1 first, because the other runs need its report to be right; 6 last, beca
   `503` and lose nothing. Stage 1.4, which looks for the first part to give way, is where to decide on it.
 
 - `[finding]` After the Stage closed, repeating the runs on a quiet computer showed two defects that the reviews had not: a
-  limit of 3 s dropped good connections to a busy broker, and a MongoDB that runs alone loses what it confirmed when it is
-  killed. Both are fixed, with ADR 1.2.0003 (MongoDB runs as a replica set, even with one member) for the second. The
-  evidence below is from the runs made after that.
+  limit of 3 s dropped good connections to a busy broker, and a MongoDB that runs alone, asked for the majority, loses
+  what it confirmed when it is killed. Both are fixed, with ADR 1.2.0003 (MongoDB is asked for the disk, and not for a
+  number of servers) for the second. The evidence below is from runs made after that, with the database in a replica set of
+  one; the falls of MongoDB were run again without it.
 - `[finding]` At 10,000 a second the system no longer recovers from a minute without the database while the load goes on.
   Stage 1.3 has to say whether the target stands.
 

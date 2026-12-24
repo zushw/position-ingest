@@ -14,8 +14,6 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- MongoDB as a replica set of one member (ADR 1.2.0003), or alone and asked for one server and the disk: both keep what is
-  confirmed. The set is a quarter slower and goes on being right with more servers.
 - The merge into `develop`.
 - The GitHub repository: created only when the owner says so.
 

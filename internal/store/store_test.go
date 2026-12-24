@@ -139,38 +139,8 @@ func TestCloseDoesNotWaitForAFrozenDatabase(t *testing.T) {
 //
 // It is what happens to a MongoDB that runs alone and is asked for the majority: it starts the sync and leaves the
 // waiting to the replication, which it does not have. Nothing shows until it dies at the wrong moment.
-//
-// It also happens to a set whose writeConcernMajorityJournalDefault is off, unless the disk is asked for in words.
 func TestConfirmedMeansOnTheDisk(t *testing.T) {
 	s := open(t)
-	t.Run("as a set comes", func(t *testing.T) { confirmsOnDisk(t, s) })
-	t.Run("in a set that does not wait by itself", func(t *testing.T) {
-		waitByItself(t, s, false)
-		t.Cleanup(func() { waitByItself(t, s, true) })
-		confirmsOnDisk(t, s)
-	})
-}
-
-// waitByItself says whether the set waits for the disk when a majority is asked for and the disk is not mentioned.
-func waitByItself(t *testing.T, s *Store, wait bool) {
-	t.Helper()
-	ctx := context.WithoutCancel(t.Context()) // the setting goes back even after the case ends
-	admin := s.client.Database("admin")
-	var now struct {
-		Config bson.M `bson:"config"`
-	}
-	if err := admin.RunCommand(ctx, bson.D{{Key: "replSetGetConfig", Value: 1}}).Decode(&now); err != nil {
-		t.Fatal(err)
-	}
-	now.Config["version"] = now.Config["version"].(int32) + 1
-	now.Config["writeConcernMajorityJournalDefault"] = wait
-	if err := admin.RunCommand(ctx, bson.D{{Key: "replSetReconfig", Value: now.Config}}).Err(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func confirmsOnDisk(t *testing.T, s *Store) {
-	t.Helper()
 	syncs := func() int64 {
 		t.Helper()
 		status, err := s.client.Database("admin").RunCommand(t.Context(), bson.D{{Key: "serverStatus", Value: 1}}).Raw()

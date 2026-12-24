@@ -39,7 +39,7 @@ func main() {
 func measure() bool {
 	target := flag.String("target", "http://localhost:8090", "receiver")
 	metrics := flag.String("metrics", "http://localhost:8091/metrics", "processor metrics")
-	mongoURI := flag.String("mongo", "mongodb://localhost:27017/?directConnection=true", "database, to check what was saved")
+	mongoURI := flag.String("mongo", "mongodb://localhost:27017", "database, to check what was saved")
 	amqpURL := flag.String("amqp", "amqp://app:app@localhost:5672/", "broker, to see how long the queue gets")
 	rate := flag.Int("rate", 10000, "positions per second")
 	per := flag.Int("per-packet", 1, "positions per packet")

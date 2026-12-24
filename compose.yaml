@@ -24,11 +24,8 @@ services:
 
   mongo:
     image: mongo:9.0.9
-    hostname: mongo # the set knows its member by this name
     mem_limit: 1536m
-    # A replica set, of one member. Alone and asked for the majority, MongoDB confirms before the write is on the disk:
-    # docs/load/durability.md.
-    command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.75", "--oplogSize", "1024"]
+    command: ["--wiredTigerCacheSizeGB", "0.75"]
     volumes: ["mongo:/data/db"]
     ports: ["127.0.0.1:27017:27017"]
     healthcheck:
@@ -36,16 +33,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-
-  # Tells the database, once, that it is a set. It changes nothing when it already is.
-  mongo-set:
-    image: mongo:9.0.9
-    restart: on-failure
-    command: >
-      mongosh --quiet --host mongo --eval
-      "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }"
-    depends_on:
-      mongo: { condition: service_healthy }
 
   receiver:
     build: .
@@ -55,7 +42,7 @@ services:
     restart: on-failure
     environment: &env
       AMQP_URL: amqp://app:app@rabbitmq:5672/
-      MONGO_URI: mongodb://mongo:27017/?replicaSet=rs0
+      MONGO_URI: mongodb://mongo:27017
       GOMEMLIMIT: 200MiB
     ports: ["127.0.0.1:8090:8080"]
 
@@ -81,7 +68,7 @@ services:
   loadgen:
     image: position-ingest
     profiles: [load]
-    entrypoint: [loadgen, -target, "http://receiver:8080", -metrics, "http://processor:8080/metrics", -mongo, "mongodb://mongo:27017/?replicaSet=rs0", -amqp, "amqp://app:app@rabbitmq:5672/"]
+    entrypoint: [loadgen, -target, "http://receiver:8080", -metrics, "http://processor:8080/metrics", -mongo, "mongodb://mongo:27017", -amqp, "amqp://app:app@rabbitmq:5672/"]
 
   # docker compose run --rm test
   # Every test, against the real services and with the race detector.
@@ -94,7 +81,7 @@ services:
     mem_limit: 1g
     environment:
       # Direct, so that a test can put itself in between: a set tells its clients to go to its members.
-      TEST_MONGO_URI: mongodb://mongo:27017/?directConnection=true
+      TEST_MONGO_URI: mongodb://mongo:27017
       TEST_AMQP_URL: amqp://app:app@rabbitmq:5672/
     volumes:
       - .:/src:ro
@@ -102,7 +89,7 @@ services:
       - gomod:/go/pkg/mod
     depends_on:
       rabbitmq: { condition: service_healthy }
-      mongo-set: { condition: service_completed_successfully }
+      mongo: { condition: service_healthy }
 
 volumes:
   gocache:

@@ -11,7 +11,7 @@ last_verified_commit: 5dd8a59
 | 2. Publish | `internal/queue/queue.go`, `Publish` | the broker confirms, within 5 seconds; otherwise `503`, and the device comes back in 5 to 30 s |
 | 3. Answer `202` | `receive` | step 2 |
 | 4. Group | `internal/batch/batch.go`, `Run` | the batch is full, or its first item waited `BATCH_WAIT` |
-| 5. Save | `internal/store/store.go`, `Save` | MongoDB, in a replica set, confirms on disk (majority, and the disk in words); otherwise everything in hand goes back to the queue, and the worker waits for the database, sleeping 0.1 s to 5 s between tries |
+| 5. Save | `internal/store/store.go`, `Save` | MongoDB confirms that it is on the disk; otherwise everything in hand goes back to the queue, and the worker waits for the database, sleeping 0.1 s to 5 s between tries |
 | 6. Acknowledge | `cmd/processor/work.go`, `consume` | step 5 |
 
 One message in the queue is one packet, with 1 to 100 positions.
@@ -38,7 +38,7 @@ One message in the queue is one packet, with 1 to 100 positions.
 - The library puts no limit on a write to the socket, and a stuck write holds the lock that closing needs. `socket.go`
   waits while the broker gives signs of life, because a busy one stops reading on purpose, and gives up when it is silent.
 - MongoDB alone, asked for the majority, confirms before the write is on the disk: it leaves the waiting to a replication it
-  does not have. The store refuses it (ADR 1.2.0003, MongoDB runs as a replica set).
+  does not have. The store asks for the disk and names no number of servers (ADR 1.2.0003).
 - When the queue does not answer in 250 ms the broker reports zero messages, not an error.
 - On one channel, closing while cancelling hangs for good: each takes the broker's answer to the other. `consume` cancels
   once, and closes after.
