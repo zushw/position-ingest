@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -222,11 +223,16 @@ func call(t *testing.T, method, url, body string) (int, string) {
 	return res.StatusCode, string(got)
 }
 
-// full has a whole answer for every read.
-type full struct{ history }
+// full has for every read an answer of some 200 KB, and counts them. Linux keeps a smaller one by itself, and nobody would be
+// stuck; to write 32 larger ones takes a busy computer longer than answerTimeout.
+type full struct {
+	history
+	asked atomic.Int32
+}
 
-func (full) Between(context.Context, string, time.Time, time.Time, int, time.Duration) ([]position.Position, time.Time, error) {
-	return make([]position.Position, 10_000), time.Time{}, nil
+func (f *full) Between(context.Context, string, time.Time, time.Time, int, time.Duration) ([]position.Position, time.Time, error) {
+	f.asked.Add(1)
+	return make([]position.Position, 2_500), time.Time{}, nil
 }
 
 // smallBuffers makes a reader that takes nothing hold the server up at once, whatever the system would keep for it.
@@ -246,7 +252,8 @@ func TestReadersThatDoNotTakeTheirAnswerGiveTheirPlaceBack(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows takes a whole answer that nobody reads, so none is ever stuck, and the services do not run there")
 	}
-	server := httptest.NewUnstartedServer(routes(&fakeQueue{}, full{}))
+	db := &full{}
+	server := httptest.NewUnstartedServer(routes(&fakeQueue{}, db))
 	server.Listener = smallBuffers{server.Listener}
 	server.Start()
 	t.Cleanup(server.Close)
@@ -262,20 +269,25 @@ func TestReadersThatDoNotTakeTheirAnswerGiveTheirPlaceBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	until := func(want int, within time.Duration) {
-		t.Helper()
-		began, got := time.Now(), 0
-		for time.Since(began) < within {
-			if got, _ = call(t, http.MethodGet, server.URL+path, ""); got == want {
-				return
-			}
-			time.Sleep(50 * time.Millisecond)
+	const slow = 30 * time.Second // a busy computer; without what is tested neither wait would ever end well
+	for start := time.Now(); db.asked.Load() < 32; time.Sleep(time.Millisecond) {
+		if time.Since(start) > slow {
+			t.Fatalf("%d reads under way, want 32", db.asked.Load())
 		}
-		t.Fatalf("a read got %d for %s, want %d", got, within, want)
 	}
-	until(http.StatusServiceUnavailable, 2*time.Second)
+	if status, _ := call(t, http.MethodGet, server.URL+path, ""); status != http.StatusServiceUnavailable {
+		t.Errorf("one read more than there is place for got %d, want 503", status)
+	}
 	if status, body := call(t, http.MethodPost, server.URL+"/v1/positions", valid()); status != http.StatusAccepted {
 		t.Errorf("a packet: %d %s", status, body)
 	}
-	until(http.StatusOK, 8*time.Second)
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		status, _ := call(t, http.MethodGet, server.URL+path, "")
+		if status == http.StatusOK {
+			return
+		}
+		if time.Since(start) > slow {
+			t.Fatalf("a read still gets %d after %s, want 200", status, slow)
+		}
+	}
 }
