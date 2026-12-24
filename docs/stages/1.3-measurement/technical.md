@@ -52,8 +52,8 @@ of the database, for 40 s:
 | the same, with pages of 4 KB | 15,032 | 591 MB |
 | `{period of 10 minutes, vehicle, time}` | **43,278** | 1,000 MB |
 
-The third one kept 30,390 a second for three and a half minutes, with the reads below in the middle, and 30,690 in a minute that
-crossed from one period to the next.
+The third one gave 30,390 a second over three and a half minutes, with the reads below in the middle, but only 21,938 in the
+second half. In a minute that crossed from one period to the next it gave 30,690.
 
 Reading back with the third one, 200 to 300 reads of vehicles drawn at random:
 
@@ -150,6 +150,9 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
 - **The target may not hold with everything running.** The database alone has four times the target, but it will share the
   processor with the broker, the services and the generator. Task 7 starts with one run of ten minutes. If it fails, the
   Stage stops there and the highest rate that holds goes to the owner; the target is not lowered quietly.
+- **It slows down along a run**: from about 39,000 to 22,000 a second in three and a half minutes. The part of the index in use
+  grows until the period ends, which is the likely reason and was not proven. At the target it fills a third as fast. Task 7
+  looks at the rate along the ten minutes, and not only at the average.
 - **Ten minutes are six million packets, all kept in the memory of the generator** for the final check. Task 2 measures it, and
   the check goes in parts if it does not fit.
 - **A device that sends hours late writes in an old period**, which is not in memory. It is right, and slower. Task 7 does not
