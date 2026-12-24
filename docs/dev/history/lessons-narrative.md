@@ -74,3 +74,11 @@ end. Looking for the cause took an hour and changed three things. The defect was
 the request meant to a database that runs alone. There were two correct ways out and not one, so there was a choice to make.
 And the speed that the set seemed to cost was speed that had never been real. It also gave a test that takes a second, where
 the only one before was to kill the database dozens of times.
+
+## L8 — the solution was compared, and not attacked
+
+The replica set was chosen by a table where it lost nothing, next to a price measured with a program that wrote only the
+history. Trying to make it fail took an hour. A setting of the set turns the majority into "it is in the memory", and with it
+five kills in five lost confirmed positions, with every check of the system green. With the project's own code the price was a
+quarter of the speed. The reason to refuse the other way did hold, and more precisely than it had been written: what makes it
+lose is not a second server, it is another one taking over.

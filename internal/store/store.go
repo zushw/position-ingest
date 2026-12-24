@@ -44,9 +44,11 @@ func CheckURI(uri string) error {
 
 // Open connects and makes sure the index exists. With lastPosition false, Save writes only the history.
 func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store, error) {
+	// The disk is asked for in words. Without them the majority waits for the disk or only for the memory, by a setting of
+	// the replica set (writeConcernMajorityJournalDefault) that nothing here would notice.
+	onDisk := true
 	client, err := mongo.Connect(options.Client().ApplyURI(uri).
-		// Majority waits for the journal on disk. Together with the replica set, "saved" survives the death of the database.
-		SetWriteConcern(writeconcern.Majority()))
+		SetWriteConcern(&writeconcern.WriteConcern{W: writeconcern.WCMajority, Journal: &onDisk}))
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +82,7 @@ func (s *Store) Close() {
 	_ = s.client.Disconnect(ctx)
 }
 
-// mustBeSet refuses a MongoDB that runs alone. Asked for the majority, MongoDB starts the sync of its journal and does not
+// mustBeSet refuses a MongoDB that runs alone. Asked for the majority, even with the disk in words, MongoDB starts the sync of its journal and does not
 // wait for it: the waiting is left to the replication (write_concern.cpp, waitForWriteConcern). A lone database has no
 // replication, so it confirms before the write is on the disk, and we would tell the queue to forget what may be lost.
 func mustBeSet(ctx context.Context, client *mongo.Client) error {

@@ -11,7 +11,7 @@ last_verified_commit: 5dd8a59
 | 2. Publish | `internal/queue/queue.go`, `Publish` | the broker confirms, within 5 seconds; otherwise `503`, and the device comes back in 5 to 30 s |
 | 3. Answer `202` | `receive` | step 2 |
 | 4. Group | `internal/batch/batch.go`, `Run` | the batch is full, or its first item waited `BATCH_WAIT` |
-| 5. Save | `internal/store/store.go`, `Save` | MongoDB, in a replica set, confirms on disk (majority); otherwise everything in hand goes back to the queue, and the worker waits for the database, sleeping 0.1 s to 5 s between tries |
+| 5. Save | `internal/store/store.go`, `Save` | MongoDB, in a replica set, confirms on disk (majority, and the disk in words); otherwise everything in hand goes back to the queue, and the worker waits for the database, sleeping 0.1 s to 5 s between tries |
 | 6. Acknowledge | `cmd/processor/work.go`, `consume` | step 5 |
 
 One message in the queue is one packet, with 1 to 100 positions.
