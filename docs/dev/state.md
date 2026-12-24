@@ -4,7 +4,7 @@
 
 ## In flight
 
-Nothing in flight. Stages 1.1 and 1.2 are done and in `develop`, on this computer only. Next is Stage 1.3, `measurement`: a position can be read back,
+Nothing in flight. Stages 1.1 and 1.2 are done and in `develop`. Next is Stage 1.3, `measurement`: a position can be read back,
 and the target is held for ten minutes with a full database.
 
 ## Deploy obligations
@@ -13,7 +13,7 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- The GitHub repository: created only when the owner says so.
+- Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 
 ## Uncorrected findings
 

@@ -131,7 +131,7 @@ divergence between the two already has a name, it is a `DEFECT` rule, and it is 
 - Only `internal/queue` knows RabbitMQ and only `internal/store` knows MongoDB. Nothing mechanical enforces it.
 - **A number needs its conditions.** Rate in positions **and** in packets, time, how full the database was, and the
   machine. A run of seconds chooses a target; it does not go in the README.
-- No deploy, and no GitHub repository yet: creating one waits for the owner. There is no branch protection, so
+- No deploy. The GitHub repository, `zushw/position-ingest`, is private. There is no branch protection, so
   principle 10 is an agreement, held by the `pre-push` hook of this clone.
 - The owner has to defend every decision in an interview: prefer the version that is easier to explain.
 - Everything here is simulated. No code, name or data from the owner's jobs enters.

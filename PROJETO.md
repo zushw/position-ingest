@@ -157,4 +157,4 @@ fica.
 
 ## Pendente
 
-- Criar o repositório no GitHub, só com o sim do Murilo.
+- Tornar público o repositório no GitHub, só com o sim do Murilo. Ele foi criado privado em 24/12/2026.
