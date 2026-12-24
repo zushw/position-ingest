@@ -18,6 +18,10 @@ const (
 	databaseTimeout = 1800 * time.Millisecond
 	// lookFor is how long a read goes on through a long period before it answers with what it has.
 	lookFor = time.Second
+	// readsAtOnce bounds the memory the reads take from the process that receives: each answer under way is held in it.
+	readsAtOnce = 32
+	// answerTimeout is what a read may take in all, the taking of the answer included.
+	answerTimeout = 5 * time.Second
 )
 
 // history is what the reads need of the database.
@@ -29,11 +33,29 @@ type history interface {
 func routes(pub publisher, db history) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/positions", receive(pub))
-	mux.HandleFunc("GET /v1/vehicles/{id}/position", lastPosition(db))
-	mux.HandleFunc("GET /v1/vehicles/{id}/positions", period(db))
+	underWay := make(chan struct{}, readsAtOnce)
+	mux.HandleFunc("GET /v1/vehicles/{id}/position", bounded(underWay, lastPosition(db)))
+	mux.HandleFunc("GET /v1/vehicles/{id}/positions", bounded(underWay, period(db)))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.Handle("GET /metrics", promhttp.Handler())
 	return mux
+}
+
+// bounded refuses at once a read there is no place for, and gives up on one whose answer is not taken in time, which
+// frees its place. Only reads pass here: the deadline is of one answer, and the server takes it off after it.
+func bounded(underWay chan struct{}, read http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case underWay <- struct{}{}:
+			defer func() { <-underWay }()
+		default:
+			http.Error(w, "try again later", http.StatusServiceUnavailable)
+			return
+		}
+		// It fails only on a writer without a connection, as the ones of tests.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(answerTimeout))
+		read(w, r)
+	}
 }
 
 func lastPosition(db history) http.HandlerFunc {
@@ -97,5 +119,7 @@ func unavailable(w http.ResponseWriter, err error) {
 
 func write(w http.ResponseWriter, answer any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(answer) // fails only when the caller has gone
+	// It fails when the caller has gone or does not take the answer in time. JSON can write every time given here: each is
+	// of a stored position, or after one.
+	_ = json.NewEncoder(w).Encode(answer)
 }

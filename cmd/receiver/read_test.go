@@ -66,6 +66,9 @@ func TestReadsAVehicle(t *testing.T) {
 		// The same hour in another zone.
 		{"/v1/vehicles/truck%207/positions?from=2026-12-23T09:01:00-03:00&to=2026-12-23T10:00:00-03:00", 200,
 			`{"vehicle_id":"truck 7","positions":[{"recorded_at":"2026-12-23T12:01:00.5Z","lat":1,"lon":-46.5}]}`},
+		// A start before the year 0 in UTC, which JSON could not write back: the answer begins at what is stored.
+		{"/v1/vehicles/truck%207/positions?from=0000-01-01T00:00:00%2B23:00&to=2026-12-23T12:00:30Z", 200,
+			`{"vehicle_id":"truck 7","positions":[{"recorded_at":"2026-12-23T12:00:00.5Z","lat":0,"lon":-46.5}]}`},
 		{"/v1/vehicles/nobody/position", 404, "no position of this vehicle"},
 		{"/v1/vehicles/nobody/positions?from=2026-12-23T12:00:00Z&to=2026-12-23T13:00:00Z", 200, `{"vehicle_id":"nobody","positions":[]}`},
 		// Nothing can be dated far ahead of now, so there is nothing to look through there.
@@ -91,12 +94,13 @@ func TestABadPeriodIsRefused(t *testing.T) {
 
 type asked struct {
 	history
-	limit int
-	next  time.Time
+	limit   int
+	lookFor time.Duration
+	next    time.Time
 }
 
-func (a *asked) Between(_ context.Context, _ string, _, _ time.Time, limit int, _ time.Duration) ([]position.Position, time.Time, error) {
-	a.limit = limit
+func (a *asked) Between(_ context.Context, _ string, _, _ time.Time, limit int, lookFor time.Duration) ([]position.Position, time.Time, error) {
+	a.limit, a.lookFor = limit, lookFor
 	return nil, a.next, nil
 }
 
@@ -113,6 +117,9 @@ func TestAPartOfAPeriodSaysWhereToGoOn(t *testing.T) {
 	}
 	if db.limit != 10_000 {
 		t.Errorf("asked for %d positions", db.limit)
+	}
+	if db.lookFor != time.Second {
+		t.Errorf("looks through a long period for %s", db.lookFor)
 	}
 }
 
@@ -212,4 +219,59 @@ func call(t *testing.T, method, url, body string) (int, string) {
 	defer res.Body.Close()
 	got, _ := io.ReadAll(res.Body)
 	return res.StatusCode, string(got)
+}
+
+// full has a whole answer for every read.
+type full struct{ history }
+
+func (full) Between(context.Context, string, time.Time, time.Time, int, time.Duration) ([]position.Position, time.Time, error) {
+	return make([]position.Position, 10_000), time.Time{}, nil
+}
+
+// smallBuffers makes a reader that takes nothing hold the server up at once, whatever the system would keep for it.
+type smallBuffers struct{ net.Listener }
+
+func (l smallBuffers) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetWriteBuffer(4096)
+	}
+	return conn, err
+}
+
+// Each answer under way is held in memory, so there is a number of them, and a reader that does not take its own gives
+// its place back.
+func TestReadersThatDoNotTakeTheirAnswerGiveTheirPlaceBack(t *testing.T) {
+	server := httptest.NewUnstartedServer(routes(&fakeQueue{}, full{}))
+	server.Listener = smallBuffers{server.Listener}
+	server.Start()
+	t.Cleanup(server.Close)
+	const path = "/v1/vehicles/v1/positions?from=2026-12-23T12:00:00Z&to=2026-12-23T13:00:00Z"
+	for range 32 {
+		conn, err := net.Dial("tcp", server.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.(*net.TCPConn).SetReadBuffer(4096)
+		if _, err := fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: x\r\n\r\n", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until := func(want int, within time.Duration) {
+		t.Helper()
+		began, got := time.Now(), 0
+		for time.Since(began) < within {
+			if got, _ = call(t, http.MethodGet, server.URL+path, ""); got == want {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("a read got %d for %s, want %d", got, within, want)
+	}
+	until(http.StatusServiceUnavailable, 2*time.Second)
+	if status, body := call(t, http.MethodPost, server.URL+"/v1/positions", valid()); status != http.StatusAccepted {
+		t.Errorf("a packet: %d %s", status, body)
+	}
+	until(http.StatusOK, 8*time.Second)
 }

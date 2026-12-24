@@ -10,6 +10,9 @@ superseded_by:
 
 # 1.3.0001 — A position is identified by minute, vehicle and moment inside the minute, and there is no other index
 
+> **Erratum, 2026-12-24:** under *Where this is verified*, a read of an hour may examine one position of another vehicle
+> for each minute, the one that tells the range of that minute to stop; not none.
+
 ## Context
 
 The history had a unique index by vehicle and time, which keeps it in the order of the vehicle. Each round of the same

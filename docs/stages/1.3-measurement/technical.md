@@ -187,8 +187,8 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
 - `[decision]` Task 4: the answer says where to go on in `next_from`. A read looks through 240 minutes in each request to
   the database and starts no other after 1 s; the database has 1.8 s before the answer is `503`. `to` is brought back to
   2 minutes after now, since no later position is accepted.
-- `[finding]` Task 4: a period that begins long before the oldest position is gone through a few days in each request,
-  following `next_from`. Beginning at the oldest position stored would end that; to be decided in the audit.
+- `[decision]` After review: a period of more than 4 hours begins at the oldest position stored; a read whose time ends
+  with a part looked through answers with that part; 32 reads at once, each with 5 s to be taken.
 - `[finding]` Task 5: an hour of the past is about 55 pages that are not in the cache of the database. With 10 of those
   reads a second beside 1,000 positions a second, on a computer with another heavy program running, packets slowed down
   and some got `503`; the same load without reads had none. Task 7 has to measure the reads with the computer free before

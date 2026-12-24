@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -235,24 +236,21 @@ func TestAReadOfAnHourDoesNotLookAtOtherVehicles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var plan struct {
-		Stats struct {
-			Returned int `bson:"nReturned"`
-			Examined int `bson:"totalDocsExamined"`
-		} `bson:"executionStats"`
-	}
-	err := s.history.Database().RunCommand(ctx, bson.D{
-		{Key: "explain", Value: bson.D{{Key: "find", Value: "positions"}, {Key: "filter", Value: ofPeriod("mine", start, start.Add(time.Hour))}}},
-		{Key: "verbosity", Value: "executionStats"},
-	}).Decode(&plan)
-	if err != nil {
-		t.Fatal(err)
+	returned, examined := 0, 0
+	for _, sent := range sentBy(t, s, func() {
+		found, _, err := s.Between(ctx, "mine", start, start.Add(time.Hour), 10_000, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		returned = len(found)
+	}) {
+		examined += sent.Examined
 	}
 	const mine, minutes = int(time.Hour / every), 60
-	t.Logf("returned %d, examined %d", plan.Stats.Returned, plan.Stats.Examined)
+	t.Logf("returned %d, examined %d", returned, examined)
 	// Each range may look at the one record that tells it to stop.
-	if plan.Stats.Returned != mine || plan.Stats.Examined > mine+minutes {
-		t.Errorf("returned %d and examined %d, want %d and at most %d", plan.Stats.Returned, plan.Stats.Examined, mine, mine+minutes)
+	if returned != mine || examined > mine+minutes {
+		t.Errorf("returned %d and examined %d, want %d and at most %d", returned, examined, mine, mine+minutes)
 	}
 }
 
@@ -280,7 +278,7 @@ func TestADatabaseOfAnotherShapeIsRefusedAndLeftAsItIs(t *testing.T) {
 		s.Close()
 		t.Fatal("opened it")
 	}
-	if !strings.Contains(err.Error(), "MONGO_DATABASE") {
+	if !strings.Contains(err.Error(), "empty database") || strings.Contains(err.Error(), "MONGO_DATABASE") {
 		t.Errorf("the message does not say what to do: %v", err)
 	}
 	if n, err := old.history.CountDocuments(ctx, bson.D{}); err != nil || n != 1 {
@@ -431,8 +429,113 @@ func TestAReadStopsLookingAndSaysHowFarItWent(t *testing.T) {
 	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	late := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	drive(t, s, "v1", late)
+	drive(t, s, "old", from) // or the read would begin at late, with nothing to look through
 	found, next, err := s.Between(context.Background(), "v1", from, late.Add(time.Hour), 100, 0)
 	if err != nil || len(found) != 0 || !next.After(from) || next.After(late) {
 		t.Errorf("%d positions, next %s (%v), want none and a time between the two", len(found), next, err)
+	}
+}
+
+// sent is what the database did for one request, as its own record says: the request as it came, options included.
+type sent struct {
+	Op       string `bson:"op"` // a getmore carries no filter of its own
+	Examined int    `bson:"docsExamined"`
+	Command  struct {
+		Filter bson.M `bson:"filter"`
+	} `bson:"command"`
+}
+
+func sentBy(t *testing.T, s *Store, do func()) []sent {
+	t.Helper()
+	ctx := context.Background()
+	db := s.history.Database()
+	level := func(n int) {
+		if err := db.RunCommand(ctx, bson.D{{Key: "profile", Value: n}}).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	level(2)
+	do()
+	level(0)
+	cursor, err := db.Collection("system.profile").Find(ctx, bson.D{{Key: "ns", Value: db.Name() + ".positions"}, {Key: "op", Value: bson.D{{Key: "$in", Value: bson.A{"query", "getmore"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []sent
+	if err := cursor.All(ctx, &all); err != nil {
+		t.Fatal(err)
+	}
+	if len(all) == 0 {
+		t.Fatal("the database recorded no request")
+	}
+	return all
+}
+
+func TestALongPeriodBeginsAtTheOldestPositionStored(t *testing.T) {
+	s := open(t)
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	var all []time.Time
+	for i := range 300 {
+		all = append(all, at.Add(time.Duration(i)*time.Second))
+	}
+	drive(t, s, "v1", all...)
+	var found []position.Position
+	var next time.Time
+	requests := sentBy(t, s, func() {
+		var err error
+		found, next, err = s.Between(context.Background(), "v1", time.Date(-1, 12, 31, 1, 0, 0, 0, time.UTC), at.Add(time.Hour), 1000, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	if len(found) != len(all) || !next.IsZero() {
+		t.Errorf("%d positions, next %s, want all %d at once", len(found), next, len(all))
+	}
+	for _, r := range requests {
+		if r.Op == "query" && len(r.Command.Filter) == 0 && r.Examined > 1 {
+			t.Errorf("looking for the oldest position examined %d records", r.Examined)
+		}
+	}
+}
+
+// The database gives the positions as it keeps them. What says which are the oldest is their time.
+func TestTheOldestAreTakenWhateverTheOrderTheyComeIn(t *testing.T) {
+	s := open(t)
+	minute := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	drive(t, s, "a", minute.Add(50*time.Second))
+	drive(t, s, "b", minute.Add(10*time.Second))
+	found, err := s.oldest(context.Background(), inTime(minute, minute.Add(time.Minute)), 2)
+	want := []time.Time{minute.Add(10 * time.Second), minute.Add(10 * time.Second)}
+	if err != nil || !slices.Equal(times(found), want) {
+		t.Errorf("%v (%v), want %v", times(found), err, want)
+	}
+}
+
+// Running out of time after a part was looked through answers with that part. Any other failure is a failure.
+func TestWhatWasFoundIsKeptWhenTheTimeEnds(t *testing.T) {
+	from := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	one := []position.Position{{RecordedAt: from}}
+	for _, tt := range []struct {
+		failsAt int
+		with    error
+		kept    bool
+	}{
+		{2, fmt.Errorf("read: %w", context.DeadlineExceeded), true},
+		{1, fmt.Errorf("read: %w", context.DeadlineExceeded), false},
+		{2, errors.New("not authorised"), false},
+	} {
+		asked := 0
+		found, next, err := inPieces(from, from.Add(48*time.Hour), 100, time.Minute, func(_, _ time.Time, _ int) ([]position.Position, error) {
+			if asked++; asked == tt.failsAt {
+				return nil, tt.with
+			}
+			return slices.Clone(one), nil
+		})
+		if tt.kept && (err != nil || len(found) != 1 || !next.Equal(from.Add(minutesAtOnce*time.Minute))) {
+			t.Errorf("%+v: %d positions, next %s (%v), want the first piece", tt, len(found), next, err)
+		}
+		if !tt.kept && (err == nil || found != nil) {
+			t.Errorf("%+v: %d positions (%v), want the failure", tt, len(found), err)
+		}
 	}
 }

@@ -103,7 +103,7 @@ func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store,
 		var server mongo.ServerError
 		if errors.As(err, &server) && server.HasErrorCode(namespaceExists) {
 			return nil, fmt.Errorf("the history of database %q has another shape, as one from before ADR 1.3.0001, and was not touched: "+
-				"give MONGO_DATABASE another name, or delete that database yourself: %w", database, err)
+				"start with an empty database, or delete that one yourself: %w", database, err)
 		}
 		return nil, fmt.Errorf("create the history: %w", err)
 	}
@@ -238,17 +238,53 @@ func ofPeriod(vehicle string, from, to time.Time) bson.D {
 }
 
 // Between returns the positions of a vehicle from from (included) to to (excluded), oldest first and at most limit of
-// them. It goes through the period in pieces, and stops at limit, or when it has been looking for longer than lookFor:
-// then next is where to go on from, every position before it having been returned. Else next is zero.
+// them. It goes through the period in pieces, and stops at limit, or when it has been looking for longer than lookFor, or
+// when its time ends with a part looked through: then next is where to go on from, every position before it having been
+// returned. Else next is zero. A period of more than one piece begins no earlier than the oldest position stored.
 func (s *Store) Between(ctx context.Context, vehicle string, from, to time.Time, limit int, lookFor time.Duration) (found []position.Position, next time.Time, err error) {
 	from, to = upToMillisecond(from), upToMillisecond(to)
-	for start := time.Now(); from.Before(to); {
-		end := from.Truncate(time.Minute).Add(minutesAtOnce * time.Minute)
+	if pieceEnd(from).Before(to) {
+		oldest, ok, err := s.oldestMinute(ctx)
+		if err != nil || !ok {
+			return nil, time.Time{}, err
+		}
+		if oldest.After(from) {
+			from = oldest
+		}
+	}
+	return inPieces(from, to, limit, lookFor, func(from, to time.Time, n int) ([]position.Position, error) {
+		return s.oldest(ctx, ofPeriod(vehicle, from, to), n)
+	})
+}
+
+// oldestMinute is the minute of the oldest position of any vehicle. The history is kept in the order of the minute, so it
+// is the first record there is.
+func (s *Store) oldestMinute(ctx context.Context) (minute time.Time, ok bool, err error) {
+	var r record
+	err = s.history.FindOne(ctx, bson.D{}, options.FindOne().SetSort(bson.D{{Key: "$natural", Value: 1}})).Decode(&r)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return time.Time{}, false, nil
+	}
+	return r.ID.Minute.UTC(), err == nil, err
+}
+
+// pieceEnd is where the piece that begins at from ends.
+func pieceEnd(from time.Time) time.Time {
+	return from.Truncate(time.Minute).Add(minutesAtOnce * time.Minute)
+}
+
+// inPieces reads a period one piece after the other. read returns the n oldest positions of a piece.
+func inPieces(from, to time.Time, limit int, lookFor time.Duration, read func(from, to time.Time, n int) ([]position.Position, error)) (found []position.Position, next time.Time, err error) {
+	for start, pieces := time.Now(), 0; from.Before(to); pieces++ {
+		end := pieceEnd(from)
 		if end.After(to) {
 			end = to
 		}
-		piece, err := s.oldest(ctx, ofPeriod(vehicle, from, end), limit-len(found)+1) // one more says that there is more
+		piece, err := read(from, end, limit-len(found)+1) // one more says that there is more
 		if err != nil {
+			if pieces > 0 && mongo.IsTimeout(err) {
+				return found, from.UTC(), nil
+			}
 			return nil, time.Time{}, err
 		}
 		found = append(found, piece...)
