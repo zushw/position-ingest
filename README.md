@@ -45,7 +45,8 @@ What happened on one computer is in [`docs/load/failures.md`](docs/load/failures
 sh load/durability.sh 120
 ```
 
-Compares a MongoDB that runs alone with a replica set of one member, which is what this system uses. Why it matters is in
+Compares two databases that differ only in what they are asked for: the disk, which is what this system does, or the majority
+of the servers, which on a lone MongoDB confirms too early. Why it matters is in
 [`docs/load/durability.md`](docs/load/durability.md).
 
 ## Test it

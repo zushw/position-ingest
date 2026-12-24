@@ -1,6 +1,6 @@
 // Command durability writes to MongoDB without stopping until somebody kills it, waits for it to come back, and looks
-// for every document it had confirmed. It asks for the same guarantee as internal/store and uses nothing else of the
-// system: what is missing here was lost by the database.
+// for every document it had confirmed. It asks for the same guarantee as internal/store, or for the majority to
+// show the difference, and uses nothing else of the system: what is missing here was lost by the database.
 package main
 
 import (
@@ -26,14 +26,17 @@ const (
 
 func main() {
 	uri := flag.String("mongo", "mongodb://localhost:27017", "the database that will be killed")
+	majority := flag.Bool("majority", false, "ask for the majority of the servers, besides the disk")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 
-	onDisk := true
-	concern := &writeconcern.WriteConcern{W: writeconcern.WCMajority, Journal: &onDisk}
-	// Without the driver's own second try, which only a set has: with it, a database that comes back soon enough is never
-	// missed, and nobody would stop writing.
+	concern := writeconcern.Journaled()
+	if *majority {
+		concern.W = writeconcern.WCMajority
+	}
+	// Without the driver's own second try: with it, a database that comes back soon enough may never be missed, and nobody
+	// would stop writing.
 	client, err := mongo.Connect(options.Client().ApplyURI(*uri).SetWriteConcern(concern).
 		SetRetryWrites(false))
 	if err != nil {
