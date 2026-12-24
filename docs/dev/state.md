@@ -13,13 +13,13 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- The plan of Stage 1.3 and its five choices.
+- The plan of Stage 1.3 and its five choices. The first one changed on 2026-12-24, after a longer measurement.
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 
 ## Uncorrected findings
 
 - **The target is not met in the real case.** With 50 million positions stored and the same vehicles sending again, the database
-  alone saves about 4,400 a second, and the target is 10,000. Every number published so far used vehicles invented in the run,
+  alone saves about 4,500 a second, and the target is 10,000. Every number published so far used vehicles invented in the run,
   which is the easy case. The plan of Stage 1.3 begins with the correction.
 - **The memory limit of the broker acts before the limit of the queue.** Both refuse with `503` and lose nothing.
   At 10,000 positions a second, a minute without the database reaches it for 6 s. Stage 1.4.

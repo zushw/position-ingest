@@ -83,3 +83,11 @@ at the start, special addresses. It worked, and from then on the question was ho
 needed. Even after the cause was known, two solutions were compared and both kept naming a number of servers. Going back to
 the line and asking what it had meant to say gave the answer: only the disk. 74 lines went out and 10 came in, and it holds in
 every arrangement that was tried, where each of the other two failed in one.
+
+## L9 — the first correction that worked was recommended
+
+The index of the history was slow, a period of ten minutes in front of it gave seven times the speed in forty seconds, and that
+went into the plan. A longer run had already shown the speed falling by half, and the plan called the reason "likely". Looking
+for it showed that the vehicles were being sent in the order of their names. Sent mixed, the correction fell from 45,000 to
+3,000 a second in three minutes. The period was too long: the part of the index in use grew until it did not fit in memory.
+The same search asked what the index was for, and found that the identity of the position could do its work.
