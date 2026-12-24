@@ -10,6 +10,10 @@ superseded_by:
 
 # 1.1.0001 — The order of arrival does not matter
 
+> **Erratum, 2026-12-24:** the unique index named under *Decision* and *What this costs* no longer exists. The identity
+> is still the vehicle and the device's time, and it is now the order in which the history is stored:
+> [1.3.0001](1_3_0001-the-history-is-kept-in-the-order-of-minute-vehicle-moment.md). The decision itself stands.
+
 ## Context
 
 Messages arrive repeated and out of order: a phone sends again when it gets no answer, a vehicle leaves a tunnel

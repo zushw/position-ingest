@@ -24,3 +24,4 @@ top. Template: `templates/adr.md`.
 | [1.2.0001](1_2_0001-start-again-from-nothing.md) | A lost connection to the broker is replaced whole, inside the process | 1.2 | ingest |
 | [1.2.0002](1_2_0002-hold-messages-only-while-the-database-works.md) | The processor holds messages only while the database works | 1.2 | ingest |
 | [1.2.0003](1_2_0003-ask-mongodb-only-for-the-disk.md) | MongoDB is asked for the disk, and not for a number of servers | 1.2 | ingest |
+| [1.3.0001](1_3_0001-the-history-is-kept-in-the-order-of-minute-vehicle-moment.md) | A position is identified by minute, vehicle and moment inside the minute, and there is no other index | 1.3 | ingest |

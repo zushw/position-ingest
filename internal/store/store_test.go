@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -171,4 +173,129 @@ func TestConfirmedMeansOnTheDisk(t *testing.T) {
 		t.Errorf("%d saves confirmed by %d syncs of the disk, for %d workers that wait: not all of them waited", saved.Load(), done, workers)
 	}
 	t.Logf("%d saves, %d syncs", saved.Load(), done)
+}
+
+// The identity is the device's time cut in two around the vehicle, in the order in which the history is stored.
+func TestTheIdentityIsTheMinuteTheVehicleAndTheMomentInside(t *testing.T) {
+	minute := time.Date(2026, 12, 23, 12, 34, 0, 0, time.UTC)
+	india := time.FixedZone("", 5*3600+30*60)
+	for _, tt := range []struct {
+		at     time.Time
+		minute time.Time
+		milli  int32
+	}{
+		{minute, minute, 0},
+		{minute.Add(time.Minute - time.Millisecond), minute, 59999},
+		{minute.Add(-time.Millisecond), minute.Add(-time.Minute), 59999},
+		{minute.Add(1234 * time.Millisecond).In(india), minute, 1234},
+		{time.Date(1969, 12, 31, 23, 59, 59, 999e6, time.UTC), time.Date(1969, 12, 31, 23, 59, 0, 0, time.UTC), 59999},
+	} {
+		got := identityOf("v1", tt.at)
+		if got != (identity{tt.minute, "v1", tt.milli}) || !got.recordedAt().Equal(tt.at) {
+			t.Errorf("identity of %s = %+v", tt.at, got)
+		}
+	}
+	raw, err := bson.Marshal(identityOf("v1", minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := bson.Raw(raw).Elements()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range fields {
+		names = append(names, f.Key())
+	}
+	if !slices.Equal(names, []string{"m", "v", "s"}) || bson.Raw(raw).Lookup("s").Type != bson.TypeInt32 {
+		t.Errorf("stored as %s", bson.Raw(raw))
+	}
+}
+
+// packetAt is one position of a vehicle.
+func packetAt(vehicle string, at time.Time) position.Packet {
+	return position.Packet{VehicleID: vehicle, Positions: []position.Position{{RecordedAt: at, Lat: 1, Lon: 2}}}
+}
+
+// A read passes only by the positions of its own vehicle, however many the others have in the same minutes. Given
+// as a list of identities, or without bounds for each minute, MongoDB would read from the first to the last.
+func TestAReadOfAnHourDoesNotLookAtOtherVehicles(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	start := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	const others, every = 200, 5 * time.Second
+	var packets []position.Packet
+	for at := start.Add(-time.Minute); at.Before(start.Add(61 * time.Minute)); at = at.Add(every) {
+		packets = append(packets, packetAt("mine", at))
+		for v := range others {
+			packets = append(packets, packetAt(fmt.Sprintf("v%03d", v), at))
+		}
+	}
+	if err := s.Save(ctx, packets); err != nil {
+		t.Fatal(err)
+	}
+
+	var plan struct {
+		Stats struct {
+			Returned int `bson:"nReturned"`
+			Examined int `bson:"totalDocsExamined"`
+		} `bson:"executionStats"`
+	}
+	err := s.history.Database().RunCommand(ctx, bson.D{
+		{Key: "explain", Value: bson.D{{Key: "find", Value: "positions"}, {Key: "filter", Value: ofPeriod("mine", start, start.Add(time.Hour))}}},
+		{Key: "verbosity", Value: "executionStats"},
+	}).Decode(&plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mine, minutes = int(time.Hour / every), 60
+	t.Logf("returned %d, examined %d", plan.Stats.Returned, plan.Stats.Examined)
+	// Each range may look at the one record that tells it to stop.
+	if plan.Stats.Returned != mine || plan.Stats.Examined > mine+minutes {
+		t.Errorf("returned %d and examined %d, want %d and at most %d", plan.Stats.Returned, plan.Stats.Examined, mine, mine+minutes)
+	}
+}
+
+// A history that is not kept in the order of its identity is neither used nor touched.
+func TestADatabaseOfAnotherShapeIsRefusedAndLeftAsItIs(t *testing.T) {
+	uri := os.Getenv("TEST_MONGO_URI")
+	if uri == "" {
+		t.Skip("TEST_MONGO_URI is not set")
+	}
+	ctx := context.Background()
+	name := fmt.Sprintf("test_%d", time.Now().UnixNano())
+	old, err := Connect(uri, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = old.Drop(ctx)
+		old.Close()
+	})
+	if _, err := old.history.InsertOne(ctx, bson.D{{Key: "v", Value: "v1"}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, uri, name, true)
+	if err == nil {
+		s.Close()
+		t.Fatal("opened it")
+	}
+	if !strings.Contains(err.Error(), "MONGO_DATABASE") {
+		t.Errorf("the message does not say what to do: %v", err)
+	}
+	if n, err := old.history.CountDocuments(ctx, bson.D{}); err != nil || n != 1 {
+		t.Errorf("%d documents left (%v), want the one there was", n, err)
+	}
+}
+
+// Nothing stands beside the history: every other structure would have to be written for every position.
+func TestTheHistoryHasNoOtherIndex(t *testing.T) {
+	s := open(t)
+	specs, err := s.history.Indexes().ListSpecifications(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(specs) != 1 || specs[0].Name != "_id_" {
+		t.Errorf("%d indexes, want only the one that is the history", len(specs))
+	}
 }

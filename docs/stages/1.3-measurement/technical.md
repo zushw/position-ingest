@@ -14,7 +14,7 @@ publishes the numbers with charts that anyone can draw again.
 
 | # | Task | Status | Commit |
 |---|---|---|---|
-| 1 | A position is identified by minute, vehicle and moment inside the minute, and there is no other index | pending | — |
+| 1 | A position is identified by minute, vehicle and moment inside the minute, and there is no other index | done | — |
 | 2 | The generator plays the same vehicles in every run | pending | — |
 | 3 | A database with a past, in one command | pending | — |
 | 4 | Two routes to read positions back | pending | — |

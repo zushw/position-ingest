@@ -17,9 +17,37 @@ import (
 	"github.com/zushw/position-ingest/internal/position"
 )
 
-const duplicateKey = 11000
+const (
+	duplicateKey    = 11000
+	namespaceExists = 48
+)
 
-// Field names are short because MongoDB stores them again in every document.
+// identity is what makes a position unique: its vehicle and its device's time, cut in two around the vehicle. The
+// history is stored in this order, so what arrives now stays together, and within a minute so does each vehicle
+// (ADR 1.3.0001). Field names are short because MongoDB stores them again in every document.
+type identity struct {
+	Minute  time.Time `bson:"m"`
+	Vehicle string    `bson:"v"`
+	Milli   int32     `bson:"s"` // inside the minute
+}
+
+func identityOf(vehicle string, t time.Time) identity {
+	minute := t.Truncate(time.Minute) // rounds down, also before 1970
+	return identity{minute.UTC(), vehicle, int32(t.Sub(minute) / time.Millisecond)}
+}
+
+func (id identity) recordedAt() time.Time {
+	return id.Minute.Add(time.Duration(id.Milli) * time.Millisecond).UTC()
+}
+
+// record is a position in the history.
+type record struct {
+	ID  identity `bson:"_id"`
+	Lat float64  `bson:"lat"`
+	Lon float64  `bson:"lon"`
+}
+
+// reading is the last position of a vehicle, or a candidate for it.
 type reading struct {
 	Vehicle    string    `bson:"v"`
 	RecordedAt time.Time `bson:"t"`
@@ -42,8 +70,8 @@ func CheckURI(uri string) error {
 	return nil
 }
 
-// Open connects and makes sure the index exists. With lastPosition false, Save writes only the history.
-func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store, error) {
+// Connect makes no request, so it works with the database away. Save writes only the history.
+func Connect(uri, database string) (*Store, error) {
 	client, err := mongo.Connect(options.Client().ApplyURI(uri).
 		// Only the disk is asked for, and not how many servers: a MongoDB that runs alone does not wait for the disk when it is
 		// asked for a majority. In a replica set the majority is what it adds by itself.
@@ -52,14 +80,28 @@ func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store,
 		return nil, err
 	}
 	db := client.Database(database)
-	s := &Store{client: client, history: db.Collection("positions"), last: db.Collection("last_positions"), lastPosition: lastPosition}
-	_, err = s.history.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys:    bson.D{{Key: "v", Value: 1}, {Key: "t", Value: 1}},
-		Options: options.Index().SetUnique(true),
-	})
+	return &Store{client: client, history: db.Collection("positions"), last: db.Collection("last_positions")}, nil
+}
+
+// Open connects and makes sure the history is there, kept in the order of the identity of its positions, with no
+// other index. With lastPosition false, Save writes only the history.
+func Open(ctx context.Context, uri, database string, lastPosition bool) (*Store, error) {
+	s, err := Connect(uri, database)
 	if err != nil {
-		(&Store{client: client}).Close()
-		return nil, fmt.Errorf("create index: %w", err)
+		return nil, err
+	}
+	s.lastPosition = lastPosition
+	// Creating it again in the same shape is not an error.
+	err = s.history.Database().CreateCollection(ctx, s.history.Name(), options.CreateCollection().
+		SetClusteredIndex(bson.D{{Key: "key", Value: bson.D{{Key: "_id", Value: 1}}}, {Key: "unique", Value: true}}))
+	if err != nil {
+		s.Close()
+		var server mongo.ServerError
+		if errors.As(err, &server) && server.HasErrorCode(namespaceExists) {
+			return nil, fmt.Errorf("the history of database %q has another shape, as one from before ADR 1.3.0001, and was not touched: "+
+				"give MONGO_DATABASE another name, or delete that database yourself: %w", database, err)
+		}
+		return nil, fmt.Errorf("create the history: %w", err)
 	}
 	return s, nil
 }
@@ -83,12 +125,12 @@ func (s *Store) Ready(ctx context.Context) error { return s.client.Ping(ctx, rea
 // Save writes the packets. Saving the same ones again, or in another order, ends in the same state:
 // that is what lets the queue deliver twice and several workers run at once.
 func (s *Store) Save(ctx context.Context, packets []position.Packet) error {
-	var docs []reading
+	var docs []record
 	newest := make(map[string]reading, len(packets))
 	for _, p := range packets {
 		for _, pos := range p.Positions {
 			r := reading{p.VehicleID, pos.RecordedAt, pos.Lat, pos.Lon}
-			docs = append(docs, r)
+			docs = append(docs, record{identityOf(r.Vehicle, r.RecordedAt), r.Lat, r.Lon})
 			if n, ok := newest[r.Vehicle]; !ok || r.RecordedAt.After(n.RecordedAt) {
 				newest[r.Vehicle] = r
 			}
@@ -173,6 +215,24 @@ func (s *Store) Last(ctx context.Context, vehicle string) (position.Position, bo
 	return position.Position{RecordedAt: r.RecordedAt.UTC(), Lat: r.Lat, Lon: r.Lon}, err == nil, err
 }
 
+// ofPeriod asks for the positions of a vehicle from from (included) to to (excluded), both in whole milliseconds:
+// one range of identities for each minute. A list of identities, or one range from the first minute to the last,
+// would be read as one scan of every vehicle in between (MongoDB 9.0).
+func ofPeriod(vehicle string, from, to time.Time) bson.D {
+	var ranges bson.A
+	for minute := from.Truncate(time.Minute).UTC(); minute.Before(to); minute = minute.Add(time.Minute) {
+		first, end := identity{minute, vehicle, 0}, identity{minute, vehicle, int32(time.Minute / time.Millisecond)}
+		if from.After(minute) {
+			first = identityOf(vehicle, from)
+		}
+		if to.Before(minute.Add(time.Minute)) {
+			end = identityOf(vehicle, to)
+		}
+		ranges = append(ranges, bson.D{{Key: "_id", Value: bson.D{{Key: "$gte", Value: first}, {Key: "$lt", Value: end}}}})
+	}
+	return bson.D{{Key: "$or", Value: ranges}}
+}
+
 // CountPrefix counts the positions of every vehicle whose id starts with prefix.
 func (s *Store) CountPrefix(ctx context.Context, prefix string) (int64, error) {
 	return s.history.CountDocuments(ctx, withPrefix(prefix))
@@ -180,25 +240,25 @@ func (s *Store) CountPrefix(ctx context.Context, prefix string) (int64, error) {
 
 // Identity is what makes a position unique.
 type Identity struct {
-	Vehicle    string    `bson:"v"`
-	RecordedAt time.Time `bson:"t"`
+	Vehicle    string
+	RecordedAt time.Time
 }
 
-// Identities lists the positions of every vehicle whose id starts with prefix, by vehicle and then by time. It
-// reads only the index.
+// Identities lists the positions of every vehicle whose id starts with prefix, by vehicle and then by time.
 func (s *Store) Identities(ctx context.Context, prefix string) iter.Seq2[Identity, error] {
 	return func(yield func(Identity, error) bool) {
 		cursor, err := s.history.Find(ctx, withPrefix(prefix), options.Find().
-			SetProjection(bson.D{{Key: "_id", Value: 0}, {Key: "v", Value: 1}, {Key: "t", Value: 1}}).
-			SetSort(bson.D{{Key: "v", Value: 1}, {Key: "t", Value: 1}}))
+			SetProjection(bson.D{{Key: "_id", Value: 1}}).
+			SetSort(bson.D{{Key: "_id.v", Value: 1}, {Key: "_id.m", Value: 1}, {Key: "_id.s", Value: 1}}))
 		if err != nil {
 			yield(Identity{}, err)
 			return
 		}
 		defer cursor.Close(ctx)
 		for cursor.Next(ctx) {
-			var id Identity
-			if err := cursor.Decode(&id); !yield(id, err) || err != nil {
+			var r record
+			err := cursor.Decode(&r)
+			if !yield(Identity{r.ID.Vehicle, r.ID.recordedAt()}, err) || err != nil {
 				return
 			}
 		}
@@ -209,5 +269,5 @@ func (s *Store) Identities(ctx context.Context, prefix string) iter.Seq2[Identit
 }
 
 func withPrefix(prefix string) bson.D {
-	return bson.D{{Key: "v", Value: bson.D{{Key: "$gte", Value: prefix}, {Key: "$lt", Value: prefix + "\uffff"}}}}
+	return bson.D{{Key: "_id.v", Value: bson.D{{Key: "$gte", Value: prefix}, {Key: "$lt", Value: prefix + "\uffff"}}}}
 }
