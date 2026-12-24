@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -219,6 +220,9 @@ func TestARequestUnderWayIsAnsweredAfterTheStop(t *testing.T) {
 // A broker with too much to do stops reading for a while, on purpose. Its connection is good: dropping it loses the
 // answers that were on the way, and gives the broker more to do.
 func TestABusyBrokerIsNotTakenForADeadOne(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not say how much of an interrupted write went, and the services do not run there: see socket.Write")
+	}
 	address, q := newQueue(t)
 	broker := brokertest.NewProxy(t, address)
 	l := &link{}

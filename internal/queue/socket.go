@@ -50,6 +50,8 @@ func (s *socket) Read(b []byte) (int, error) {
 	return n, err
 }
 
+// Write goes on from where a write that ran out of time stopped, so it needs a system that says how much went. Linux,
+// where the services run, does. Windows says none when all of it did, and the broker would get it twice.
 func (s *socket) Write(b []byte) (int, error) {
 	for written := 0; ; {
 		if err := s.SetWriteDeadline(time.Now().Add(writeStep)); err != nil {

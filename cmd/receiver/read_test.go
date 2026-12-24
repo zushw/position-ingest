@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -242,6 +243,9 @@ func (l smallBuffers) Accept() (net.Conn, error) {
 // Each answer under way is held in memory, so there is a number of them, and a reader that does not take its own gives
 // its place back.
 func TestReadersThatDoNotTakeTheirAnswerGiveTheirPlaceBack(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows takes a whole answer that nobody reads, so none is ever stuck, and the services do not run there")
+	}
 	server := httptest.NewUnstartedServer(routes(&fakeQueue{}, full{}))
 	server.Listener = smallBuffers{server.Listener}
 	server.Start()
