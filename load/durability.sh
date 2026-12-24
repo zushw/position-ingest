@@ -31,13 +31,12 @@ for _ in $(seq 30); do
 done
 
 end=$(($(date +%s) + seconds))
-rounds() { # which address options
+rounds() { # which address
   which=$1 uri=$2
-  shift 2
   k=0
   while [ "$(date +%s)" -lt "$end" ]; do
     k=$((k + 1))
-    timeout 45 docker run --rm --name "$net-$which-w" --network "$net" position-ingest durability -mongo "$uri" "$@" >"$work/$which.now" 2>&1 &
+    timeout 45 docker run --rm --name "$net-$which-w" --network "$net" position-ingest durability -mongo "$uri" >"$work/$which.now" 2>&1 &
     writer=$!
     for _ in $(seq 50); do
       grep -q writing "$work/$which.now" && break
@@ -50,7 +49,7 @@ rounds() { # which address options
     tail -1 "$work/$which.now" >>"$work/$which"
   done
 }
-rounds alone "mongodb://$net-alone:27017" -journal &
+rounds alone "mongodb://$net-alone:27017" &
 rounds set "mongodb://$net-set:27017/?replicaSet=rs0" &
 wait
 

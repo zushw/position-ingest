@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -20,21 +21,21 @@ import (
 const (
 	writers = 4
 	batch   = 50
+	writing = 8 * time.Second // the script kills the database long before
 )
 
 func main() {
 	uri := flag.String("mongo", "mongodb://localhost:27017", "the database that will be killed")
-	journal := flag.Bool("journal", false, "ask for the journal in words, besides the majority")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 
-	concern := writeconcern.Majority()
-	if *journal {
-		yes := true
-		concern.Journal = &yes
-	}
-	client, err := mongo.Connect(options.Client().ApplyURI(*uri).SetWriteConcern(concern))
+	onDisk := true
+	concern := &writeconcern.WriteConcern{W: writeconcern.WCMajority, Journal: &onDisk}
+	// Without the driver's own second try, which only a set has: with it, a database that comes back soon enough is never
+	// missed, and nobody would stop writing.
+	client, err := mongo.Connect(options.Client().ApplyURI(*uri).SetWriteConcern(concern).
+		SetRetryWrites(false))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -44,12 +45,14 @@ func main() {
 	}
 	fmt.Println("writing") // the script kills the database some time after this line
 
+	var gone atomic.Bool // the first writer to miss the database stops them all
+	start := time.Now()
 	var mu sync.Mutex
 	var confirmed []int
 	var wg sync.WaitGroup
 	for w := range writers {
 		wg.Go(func() {
-			for n := 0; ; n++ {
+			for n := 0; !gone.Load() && time.Since(start) < writing; n++ {
 				ids, docs := make([]int, batch), make([]bson.D, batch)
 				for i := range docs {
 					ids[i] = w*100_000_000 + n*batch + i
@@ -59,7 +62,8 @@ func main() {
 				_, err := documents.InsertMany(try, docs, options.InsertMany().SetOrdered(false))
 				cancel()
 				if err != nil {
-					return // it is gone, and this batch was not confirmed
+					gone.Store(true) // this batch was not confirmed
+					return
 				}
 				mu.Lock()
 				confirmed = append(confirmed, ids...)
