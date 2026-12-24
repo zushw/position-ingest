@@ -4,8 +4,8 @@
 
 Everything measured so far was the easy case. The load generator invents 50,000 new vehicles in each run, and MongoDB puts
 them together at one place of the index. Real vehicles are always the same ones, with a past, and each position goes to a
-different place. With 50 million positions stored, a thousand for each vehicle, the same code saves **4,485** a second. The
-target is 10,000.
+different place. With 50 million positions stored, a thousand for each vehicle, the same code saves from 843 to 10,396 a second,
+with the state of the disk. The target is 10,000, all the time.
 
 This Stage corrects that first. Then it lets a position be read back, holds the target for ten minutes in the real case, and
 publishes the numbers with charts that anyone can draw again.
@@ -14,7 +14,7 @@ publishes the numbers with charts that anyone can draw again.
 
 | # | Task | Status | Commit |
 |---|---|---|---|
-| 1 | The minute goes first in the identity of a position, and there is no other index | pending | — |
+| 1 | A position is identified by minute, vehicle and moment inside the minute, and there is no other index | pending | — |
 | 2 | The generator plays the same vehicles in every run | pending | — |
 | 3 | A database with a past, in one command | pending | — |
 | 4 | Two routes to read positions back | pending | — |
@@ -44,41 +44,55 @@ running on the computer:
 | the same index, without refusing repeats | 4,925 | 3,426 |
 | no index by vehicle | 46,476 | 12 |
 
-So the cause is the order, and not the refusal of repeats.
+So the cause is the order, and not the refusal of repeats. The first two lines read the disk all the time, so they change with
+it: measured eight more times on the same day, the first line gave from 4,264 to 10,396 a second, the lowest right
+after a load, when the disk was still writing it, and once 843. The last line hardly reads it.
 
 ## What was tried before proposing
 
 Measured on 2026-12-24 with MongoDB 9.0.9 and 0.75 GB of cache, four writers, batches of 500, each position waiting for the
-disk, the last position saved too, and the vehicles arriving mixed. Only the database was running, so the whole system will do
-less. Each run lasted 200 s, as fast as it could, after a restart of the database.
+disk, the last position saved too, the vehicles arriving mixed and each position with its own coordinates. Only the database was
+running, so the whole system will do less. Each run began with 50 million positions stored and a restart of the database, and
+went as fast as it could for 120 s (20 to 50 s the first line, 100 s the second, 200 s the last, which is a whole period).
 
-| How the history is kept | Positions a second | In the last 30 s seen | 50 million take | One hour of a vehicle, 99% under |
+| How the history is kept | Positions a second | Lowest 10 s | 50 million take | One hour of a vehicle, middle and 99% under |
 |---|---|---|---|---|
-| index by period of **10 minutes**, vehicle, time | 26,333 | **3,483** | 2.5 GB | 474 ms |
-| index by **minute**, vehicle, time | 41,791 | 45,183 | 2.6 GB | 447 ms |
-| **minute, vehicle and time as the identity, no other index** | **44,520** | 45,767 | **0.7 GB** | 67 ms |
-| one record for each vehicle and 10 minutes, with its positions inside | 30,276 | 25,167 | 0.15 GB | 7 ms |
+| as it is: unique index by vehicle and time | 843 to 10,396 | 150 | 3.1 GB | 138 and 275 ms |
+| time and vehicle | 50,488 | 34,650 | 1.5 GB | **6,959** and 7,784 ms |
+| minute, vehicle and time | 49,226 | 33,150 | 1.5 GB | 13 and 22 ms |
+| **minute, vehicle and moment inside the minute** | **48,338** | 30,650 | 1.4 GB | 14 and 24 ms |
+| one record for each vehicle and minute, positions inside | 33,935 | 24,750 | 1.1 GB | 20 and 34 ms |
+| one record for each vehicle and 10 minutes, positions inside | 24,770 | **10,950** | 1.0 GB | 2 and 6 ms |
 
-The first one was the proposal of this plan until it was measured with the vehicles mixed. The part of the index in use grows
-until the period ends, stops fitting in memory, and the first problem comes back. With a minute it is ten times smaller.
-At 10,000 a second for 60 s, the third takes 0.57 of a core and the fourth 0.70; 99% of the batches end within 89 and 101 ms.
+- Only the time is the simplest, and reading one vehicle means passing by the 36 million positions of all of them in that hour.
+- The minute beside the whole time says the same thing twice. Without the repetition it is as fast and takes 9% less disk.
+- One record for each period writes again, in each save, the positions it already has. With 10 minutes it comes down to the
+  target; with one minute it reads no faster than the line in bold, and saves 30% less.
+- An index with a period in front, beside the record, was measured before: with 10 minutes it falls to 3,483 a second, with
+  one minute it keeps 45,183 but takes one more structure on the disk and reads slower.
+- In the three with one record for each position and no index, some 100,000 positions sent again were refused, and the count
+  did not change. At 10,000 a second and with reads at the
+  same time, the line in bold takes 0.29 of a core, and 99% of the batches end within 46 ms.
+
+A review from outside, which did not know which one was proposed, ranked the record for each vehicle and minute first and the line
+in bold second. It expected fewer records to make the read simpler and faster. The read came out about equal, and the save 30%
+slower, and that decided it.
 
 ## Locked decisions
 
 - The target, the ten minutes, the full database at the start, the two reads, batches of 1, 100 and 1,000 and three runs of each
   scenario — the proposal approved by the owner, `PROJETO.md`.
-- A position is identified by vehicle and device time — ADR 1.1.0001 (the order of arrival does not matter). The minute is
-  worked out from that time, so the identity does not change.
-- **Proposed here (1):** the identity of a position in MongoDB is `{minute, vehicle, time}`, in a
+- A position is identified by vehicle and device time — ADR 1.1.0001 (the order of arrival does not matter). The minute and
+  the moment inside it are that time cut in two, so the identity does not change.
+- **Proposed here (1):** the identity of a position in MongoDB is `{minute, vehicle, milliseconds inside the minute}`, in a
   [clustered collection](https://www.mongodb.com/docs/manual/core/clustered-collections/): the positions are stored in that
-  order, and there is no index beside them. The minute comes from the time, so a repeat still finds itself. It takes away the
-  index of today and the one MongoDB makes by itself, which nothing used. Alternatives: one record for each vehicle and 10
-  minutes, which MongoDB [recommends for sensors](https://www.mongodb.com/docs/manual/data-modeling/design-patterns/group-data/bucket-pattern/),
-  takes less disk and reads faster, but each save changes a record that exists and grows, and counting positions means opening
-  records; more memory, which only delays it, because the history grows; the collection of MongoDB for data in time, which
+  order, and there is no index beside them. The minute first keeps what arrives now together, and the vehicle next keeps each
+  vehicle together. Alternatives, besides the table: a key that expires, kept apart from the position. Saved before it, a fall
+  between the two loses the position; saved after it, a fall stores it twice; and a copy that arrives after the key expired is
+  stored twice. More memory only delays the problem, because the history grows. The collection of MongoDB for data in time
   [does not take a unique index](https://www.mongodb.com/docs/manual/core/timeseries/timeseries-limitations/).
-  The cost: reading an hour looks in 60 places. The reader puts them in order: asked for the order, MongoDB read the whole
-  collection.
+  The cost: an hour is 60 small reads, one for each minute, sent in one request. Each has to be a range: given as a list of
+  identities, MongoDB 9.0 read everything between the first and the last, 1.4 s in place of 11 ms. The reader puts them in order.
 - **Proposed here (2):** the receiver answers the two reads, straight from the database. Alternatives: a program of its own, one
   more container to run and to explain; the processor, whose address is for metrics. The cost: the receiver knows the
   database. Receiving must not depend on it: with the database away, reads get `503` and packets still get `202`.
@@ -130,7 +144,7 @@ At 10,000 a second for 60 s, the third takes 0.57 of a core and the fourth 0.70;
 
 | # | What it does | Files | How to verify |
 |---|---|---|---|
-| 1 | The identity of a position is its minute, vehicle and time, and the index goes away. ADR 1.3.0001 | `internal/store/store.go`, its test, the ADR | the tests of repetition and disorder; a new one that a read of an hour does not look at other vehicles |
+| 1 | The identity of a position is its minute, vehicle and moment inside the minute, and the index goes away. ADR 1.3.0001 | `internal/store/store.go`, its test, the ADR | the tests of repetition and disorder; a new one that a read of an hour does not look at other vehicles; the first and the last millisecond of a minute |
 | 2 | The vehicles have the same names in every run and send mixed, and the check looks only at the time of the run | `cmd/loadgen`, `internal/store/store.go`, tests | two runs in a row, both right; a position deleted by hand makes it end with an error; memory of the generator in ten minutes |
 | 3 | `load/fill` gives each vehicle a past | `load/fill/main.go`, `Dockerfile` if needed | 50 million counted, and the rate of the old index seen again |
 | 4 | The two reads in the store and the two routes | `internal/store/store.go`, `cmd/receiver`, `compose.yaml`, tests | tests against the real database, each seen failing first |
@@ -144,7 +158,8 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
 
 ## Docs to touch
 
-- ADR 1.3.0001 (the minute goes first in the identity of a position), and the erratum of ADR 1.1.0001 if its text needs one
+- ADR 1.3.0001 (a position is identified by minute, vehicle and moment inside the minute), and the erratum of ADR 1.1.0001 if
+  its text needs one
 - `docs/business-rules/20-saving.md`, BR-SAV-01 (a position is identified by its vehicle and the device's time), and a new file of
   rules for reading
 - `docs/load/results.md` (new), and `docs/load/failures.md`: its numbers are of the easy case, and have to say so
@@ -161,6 +176,7 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
   the check goes in parts if it does not fit.
 - **A device that sends hours late writes in an old minute**, which is not in memory. It is right, and slower. Task 7 does not
   measure it; the README will say so.
+- **The disk is still busy after a big load.** Task 3 fills the database, and task 7 waits for the disk to rest before it measures.
 - **Another program on the computer changes the result.** One using 8 cores halved a run in the middle. Task 7 writes down what
   else was running.
 

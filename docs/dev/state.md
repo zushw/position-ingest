@@ -13,14 +13,19 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- The plan of Stage 1.3 and its five choices. The first one changed on 2026-12-24, after a longer measurement.
+- The plan of Stage 1.3 and its five choices. The first one changed on 2026-12-24, after every way of
+  keeping the history was measured side by side.
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 
 ## Uncorrected findings
 
 - **The target is not met in the real case.** With 50 million positions stored and the same vehicles sending again, the database
-  alone saves about 4,500 a second, and the target is 10,000. Every number published so far used vehicles invented in the run,
-  which is the easy case. The plan of Stage 1.3 begins with the correction.
+  alone saves from 843 to 10,396 a second, as the disk allows, and the target is 10,000 all the time. Every number published so
+  far used vehicles invented in the run, which is the easy case. The plan of Stage 1.3 begins with the correction.
+- **One run of the present index saved 843 a second, and only half of the reason is shown.** Right after a load the disk is still
+  writing it: that alone, repeated three times, gave from 4,264 to 5,962, and from 8,668 to 9,902 some 20 s later. The slow run
+  came after 50 minutes of writing without a rest. That a disk 90% full gets slower then is likely, and was not tested.
+  The way proposed in Stage 1.3 hardly reads the disk to save.
 - **The memory limit of the broker acts before the limit of the queue.** Both refuse with `503` and lose nothing.
   At 10,000 positions a second, a minute without the database reaches it for 6 s. Stage 1.4.
 - **The computer stood still for some five seconds at 20:09 of 2026-12-23, and what caused it is not known.** It was outside
