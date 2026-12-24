@@ -35,13 +35,14 @@ order of the vehicle, all the time. Each round of 50,000 vehicles touches 50,000
 memory of the database, and are read from the disk again and again. MongoDB
 [describes the same effect](https://www.mongodb.com/docs/manual/faq/indexes/).
 
-What proves it, with 50 million positions stored, one change at a time, 30 to 40 s each:
+What proves it, one change at a time, 40 s each, with 50 million positions stored (65 in the first line) and nothing else heavy
+running on the computer:
 
 | | Positions a second | Pages read a second |
 |---|---|---|
 | as it is | 4,485 | 3,857 |
-| the same index, without refusing repeats | 4,527 | 3,296 |
-| no index by vehicle | 34,341 | 15 |
+| the same index, without refusing repeats | 4,925 | 3,426 |
+| no index by vehicle | 46,476 | 12 |
 
 So the cause is the order, and not the refusal of repeats.
 
