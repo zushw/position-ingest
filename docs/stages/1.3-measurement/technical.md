@@ -24,9 +24,10 @@ publishes the numbers with charts that anyone can draw again.
 | 8 | Audit | pending | — |
 | 9 | Documentation closing | pending | — |
 
-**Decisions closed after approval:** —
+**Decisions closed after approval:** approved on 2026-12-24, with the identity by minute, vehicle and moment inside the minute.
+The old measurement database is not touched: the Stage works in a Compose project of its own, with volumes of its own.
 **`[deviation]` / `[finding]` accumulated:** —
-**Waiting on the human:** the approval of this plan, with the five choices of *Locked decisions*.
+**Waiting on the human:** whether the old measurement database is deleted, choice 5.
 
 ## Problem
 

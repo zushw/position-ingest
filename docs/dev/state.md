@@ -4,7 +4,7 @@
 
 ## In flight
 
-Stage 1.3, `measurement`, has its plan written and waits for approval: `../stages/1.3-measurement/technical.md`. Stages 1.1
+Stage 1.3, `measurement`, is under way, with its plan approved on 2026-12-24: `../stages/1.3-measurement/technical.md`. Stages 1.1
 and 1.2 are done and in `develop`.
 
 ## Deploy obligations
@@ -13,8 +13,7 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- The plan of Stage 1.3 and its five choices. The first one changed on 2026-12-24, after every way of
-  keeping the history was measured side by side.
+- Whether the old measurement database, about 35 million simulated positions, is deleted. Nothing uses it any more.
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 
 ## Uncorrected findings
