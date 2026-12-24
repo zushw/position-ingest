@@ -351,3 +351,88 @@ func examinedBy(t *testing.T, s *Store, filter bson.D) int {
 	}
 	return plan.Stats.Examined
 }
+
+// drive saves one position of a vehicle at each moment, and one of another vehicle beside it.
+func drive(t *testing.T, s *Store, vehicle string, at ...time.Time) {
+	t.Helper()
+	var packets []position.Packet
+	for _, at := range at {
+		packets = append(packets, packetAt(vehicle, at), packetAt(vehicle+"x", at))
+	}
+	if err := s.Save(context.Background(), packets); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func times(found []position.Position) []time.Time {
+	var at []time.Time
+	for _, p := range found {
+		at = append(at, p.RecordedAt)
+	}
+	return at
+}
+
+func TestAPeriodIsReadInOrderFromItsStartToBeforeItsEnd(t *testing.T) {
+	s := open(t)
+	from := time.Date(2026, 12, 23, 12, 0, 30, 0, time.UTC)
+	to := from.Add(10 * time.Minute)
+	inside := []time.Time{from, from.Add(time.Millisecond), from.Add(90 * time.Second), from.Add(5 * time.Minute), to.Add(-time.Millisecond)}
+	drive(t, s, "v1", to, inside[3], inside[1], from.Add(-time.Millisecond), inside[4], inside[0], inside[2])
+
+	// A start finer than a millisecond leaves out what is before it.
+	for _, tt := range []struct {
+		from, to time.Time
+		want     []time.Time
+	}{
+		{from, to, inside},
+		{from.Add(time.Microsecond), to, inside[1:]},
+		{from, to.Add(time.Microsecond), append(slices.Clone(inside), to)},
+		{from.Add(2 * time.Second), from.Add(3 * time.Second), nil},
+	} {
+		found, next, err := s.Between(context.Background(), "v1", tt.from, tt.to, 100, time.Minute)
+		if err != nil || !next.IsZero() || !slices.Equal(times(found), tt.want) {
+			t.Errorf("from %s to %s: %v, next %s (%v), want %v", tt.from, tt.to, times(found), next, err, tt.want)
+		}
+	}
+}
+
+// What does not fit in one answer is read by asking again from where it says, and nothing comes twice or is left out,
+// also when the cut is in a later piece of the period than the first.
+func TestALongPeriodIsGivenInParts(t *testing.T) {
+	s := open(t)
+	from := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	var all []time.Time
+	for i := range 50 {
+		all = append(all, from.Add(time.Duration(i)*37*time.Minute+time.Duration(i)*time.Millisecond))
+	}
+	drive(t, s, "v1", all...)
+	to := from.Add(48 * time.Hour)
+	for _, limit := range []int{1, 7, 49, 50, 51} {
+		var got []time.Time
+		asked := 0
+		for next := from; !next.IsZero() && asked <= len(all); asked++ {
+			found, after, err := s.Between(context.Background(), "v1", next, to, limit, time.Minute)
+			if err != nil || len(found) > limit {
+				t.Fatalf("limit %d: %d positions (%v)", limit, len(found), err)
+			}
+			got = append(got, times(found)...)
+			next = after
+		}
+		if !slices.Equal(got, all) || asked != (len(all)+limit-1)/limit {
+			t.Errorf("limit %d: %d positions in %d answers", limit, len(got), asked)
+		}
+	}
+}
+
+// A period with years of nothing in it is not looked through in one request: the answer says how far it went, and
+// does not say that there is nothing when it only stopped looking.
+func TestAReadStopsLookingAndSaysHowFarItWent(t *testing.T) {
+	s := open(t)
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	late := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	drive(t, s, "v1", late)
+	found, next, err := s.Between(context.Background(), "v1", from, late.Add(time.Hour), 100, 0)
+	if err != nil || len(found) != 0 || !next.After(from) || next.After(late) {
+		t.Errorf("%d positions, next %s (%v), want none and a time between the two", len(found), next, err)
+	}
+}

@@ -146,7 +146,7 @@ func TestAnIdleConnectionIsNotClosedInAHurry(t *testing.T) {
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, listener, "amqp://127.0.0.1:1/", queue.Positions, 1) }()
+	go func() { served <- serve(ctx, listener, "amqp://127.0.0.1:1/", queue.Positions, 1, nil) }()
 	defer func() { stop(); <-served }()
 	conn, err := net.Dial("tcp", listener.Addr().String())
 	if err != nil {
@@ -173,7 +173,7 @@ func TestARequestUnderWayIsAnsweredAfterTheStop(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, listener, address, q, 2) }()
+	go func() { served <- serve(ctx, listener, address, q, 2, nil) }()
 	target := "http://" + listener.Addr().String() + "/v1/positions"
 	for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
 		last := ""

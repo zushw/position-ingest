@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -61,6 +62,9 @@ type Store struct {
 	last         *mongo.Collection
 	lastPosition bool
 }
+
+// minutesAtOnce is how much of a period one request to the database looks through.
+const minutesAtOnce = 240
 
 // CheckURI refuses an address that could never work, which insisting would only hide.
 func CheckURI(uri string) error {
@@ -231,6 +235,68 @@ func ofPeriod(vehicle string, from, to time.Time) bson.D {
 		ranges = append(ranges, bson.D{{Key: "_id", Value: bson.D{{Key: "$gte", Value: first}, {Key: "$lt", Value: end}}}})
 	}
 	return bson.D{{Key: "$or", Value: ranges}}
+}
+
+// Between returns the positions of a vehicle from from (included) to to (excluded), oldest first and at most limit of
+// them. It goes through the period in pieces, and stops at limit, or when it has been looking for longer than lookFor:
+// then next is where to go on from, every position before it having been returned. Else next is zero.
+func (s *Store) Between(ctx context.Context, vehicle string, from, to time.Time, limit int, lookFor time.Duration) (found []position.Position, next time.Time, err error) {
+	from, to = upToMillisecond(from), upToMillisecond(to)
+	for start := time.Now(); from.Before(to); {
+		end := from.Truncate(time.Minute).Add(minutesAtOnce * time.Minute)
+		if end.After(to) {
+			end = to
+		}
+		piece, err := s.oldest(ctx, ofPeriod(vehicle, from, end), limit-len(found)+1) // one more says that there is more
+		if err != nil {
+			return nil, time.Time{}, err
+		}
+		found = append(found, piece...)
+		if len(found) > limit {
+			return found[:limit], found[limit].RecordedAt, nil
+		}
+		from = end
+		if from.Before(to) && time.Since(start) >= lookFor {
+			return found, from.UTC(), nil
+		}
+	}
+	return found, time.Time{}, nil
+}
+
+// upToMillisecond is the first moment the database can hold that is not before t.
+func upToMillisecond(t time.Time) time.Time {
+	if cut := t.Truncate(time.Millisecond); cut.Before(t) {
+		return cut.Add(time.Millisecond)
+	}
+	return t
+}
+
+// oldest returns the n oldest positions the filter finds. They are put in order here, because asked for an order the
+// database would read the whole history. What is not among the n is thrown away as it comes, so that the memory taken
+// does not grow with what there is.
+func (s *Store) oldest(ctx context.Context, filter bson.D, n int) ([]position.Position, error) {
+	cursor, err := s.history.Find(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	var found []position.Position
+	keep := func() {
+		slices.SortFunc(found, func(a, b position.Position) int { return a.RecordedAt.Compare(b.RecordedAt) })
+		found = found[:min(n, len(found))]
+	}
+	for cursor.Next(ctx) {
+		var r record
+		if err := cursor.Decode(&r); err != nil {
+			return nil, err
+		}
+		found = append(found, position.Position{RecordedAt: r.ID.recordedAt(), Lat: r.Lat, Lon: r.Lon})
+		if len(found) >= 2*n {
+			keep()
+		}
+	}
+	keep()
+	return found, cursor.Err()
 }
 
 // inTime asks for the positions of every vehicle from from to to, both included. The history is in the order of the
