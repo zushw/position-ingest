@@ -30,7 +30,7 @@ load() {
   timeout $(($1 + 180)) docker compose run --rm loadgen -rate "$rate" -duration "$1s" 2>&1 | grep -vE '^ *Container ' \
     || echo "FAILED    the load did not finish in $(($1 + 180)) s"
 }
-passed() { grep -q 'missing in the database: 0$' "$1" && grep -q '^set aside 0 ' "$1"; }
+passed() { grep -q 'missing in the database: 0$' "$1" && grep -q '^set aside 0 ' "$1" && ! grep -q '^NOT VALID' "$1"; }
 ready() { # waits until the part takes connections again, for up to a minute
   case $1 in
   rabbitmq) set -- rabbitmq nc -z 127.0.0.1 5672 ;;

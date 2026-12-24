@@ -21,14 +21,15 @@ type moment struct {
 	waiting  int     // most messages seen in the queue
 }
 
-// scrapeEvery reads the processor at the start and at the end of each point, until ctx ends. A reading that could not
-// be taken is nil.
+// scrapeEvery reads the processor at the start and at the end of each point, until ctx ends, and once more then, for a
+// point that the load ended just before. A reading that could not be taken is nil.
 func scrapeEvery(ctx context.Context, url string, start time.Time) []families {
 	var readings []families
 	for at := start; ; at = at.Add(pointEvery) {
 		select {
 		case <-ctx.Done():
-			return readings
+			last, _ := tryScrape(url)
+			return append(readings, last)
 		case <-time.After(time.Until(at)):
 		}
 		reading, _ := tryScrape(url)
@@ -70,7 +71,7 @@ func points(p plan, duration time.Duration, results []result, samples []sample, 
 // markdown is the report of a run, with charts that GitHub draws from the text.
 func markdown(command string, moments []moment) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# A run of the load generator\n\nOne point every %d seconds. To run it again:\n\n```\n%s\n```\n",
+	fmt.Fprintf(&b, "# A run of the load generator\n\nOne point every %d seconds. To run it again (in Git Bash, set MSYS_NO_PATHCONV=1 first):\n\n```\n%s\n```\n",
 		int(pointEvery.Seconds()), command)
 	seconds := func(m moment) int { return int(m.after.Seconds()) }
 	chart := func(title, unit string, of func(moment) float64) {

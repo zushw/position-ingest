@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -35,8 +34,8 @@ func main() {
 	}
 }
 
-// measure is false when something that was confirmed is missing, when a good message was set aside, or when it could not
-// find out.
+// measure is false when something that was confirmed is missing, when a good message was set aside, when another run
+// wrote in the same time, when nothing was confirmed, or when it could not find out.
 func measure() bool {
 	target := flag.String("target", "http://localhost:8090", "receiver")
 	metrics := flag.String("metrics", "http://localhost:8091/metrics", "processor metrics")
@@ -76,10 +75,6 @@ func measure() bool {
 			log.Fatal(err)
 		}
 		defer db.Close()
-		// The same vehicles send in every run, so only the time tells one run from another.
-		if err := timeIsFree(ctx, db, time.Now().Add(p.recordedAt(0, 0).Sub(p.start))); err != nil {
-			log.Fatal(err)
-		}
 		before = scrape(*metrics)
 		if aside, err = setAside(*amqpURL, queue.Positions); err != nil {
 			log.Fatal(err)
@@ -129,7 +124,7 @@ func measure() bool {
 	}
 	reportFailures(p, results, samples)
 	if charted {
-		chart := markdown("loadgen "+strings.Join(os.Args[1:], " "), points(p, *duration, results, samples, <-readings))
+		chart := markdown(command(flag.CommandLine), points(p, *duration, results, samples, <-readings))
 		if err := os.WriteFile(*reportPath, []byte(chart), 0o644); err != nil {
 			log.Fatal(err)
 		}
@@ -162,6 +157,9 @@ func measure() bool {
 		log.Fatal(err)
 	}
 	fmt.Printf("check     confirmed %d positions, of which missing in the database: %d\n", confirmed, lost)
+	if confirmed == 0 {
+		fmt.Println("NOT VALID nothing was confirmed, so nothing was proven")
+	}
 	if others > 0 {
 		fmt.Printf("NOT VALID %d positions in the time of this run are not its own: something else was writing\n", others)
 	}
@@ -173,18 +171,7 @@ func measure() bool {
 		log.Fatal(err)
 	}
 	fmt.Printf("set aside %d messages\n", asideNow-aside)
-	return lost == 0 && others == 0 && asideNow == aside
-}
-
-// timeIsFree refuses to start when the database has positions from the moment this run would begin at: they are of a run
-// that is going or ended a moment ago, and one of them could stand where a lost one of this run should.
-func timeIsFree(ctx context.Context, db *store.Store, from time.Time) error {
-	n, err := db.Count(ctx, from, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC))
-	if err == nil && n > 0 {
-		err = fmt.Errorf("the database already has %d positions dated %s or later: two runs cannot share a time; wait for the other to end",
-			n, from.UTC().Format(time.RFC3339Nano))
-	}
-	return err
+	return passed(confirmed, lost, others, asideNow-aside)
 }
 
 // timeOr reads a time given by hand, and stops on one it cannot read.
