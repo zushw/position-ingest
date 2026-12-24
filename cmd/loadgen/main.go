@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,6 +50,7 @@ func measure() bool {
 	readRate := flag.Float64("reads", 0, "reads per second during the load: in turns a last position and one hour of a vehicle")
 	readsFrom := flag.String("reads-from", "", "the hours read are after this time (RFC 3339); by default, an hour before the start")
 	readsTo := flag.String("reads-to", "", "the hours read are before this time (RFC 3339); by default, the start")
+	reportPath := flag.String("report", "", "write the charts of the run to this file, in Markdown")
 	calibrate := flag.Bool("calibrate", false, "only call the health route, to find the limit of the generator itself")
 	flag.Parse()
 
@@ -91,6 +93,11 @@ func measure() bool {
 		go func() { watched <- watch(watching, *amqpURL, queue.Positions) }()
 	}
 	go func() { jumped <- worstJump(watching, clocks(time.Now())) }()
+	readings := make(chan []families, 1)
+	charted := *reportPath != "" && !*calibrate
+	if charted && *duration < 2*pointEvery {
+		log.Fatalf("a chart needs a load of at least %s", 2*pointEvery)
+	}
 	machine := make(chan [2]worst, 1)
 	go func() {
 		sync, clean := syncTemp()
@@ -105,6 +112,9 @@ func measure() bool {
 	} else {
 		read <- ""
 	}
+	if charted {
+		go func() { readings <- scrapeEvery(watching, *metrics, p.start) }()
+	}
 	results := run(p, int(p.packetRate*duration.Seconds()), *conns, send)
 	sending := time.Since(p.start)
 	stopWatching()
@@ -118,6 +128,12 @@ func measure() bool {
 		return true
 	}
 	reportFailures(p, results, samples)
+	if charted {
+		chart := markdown("loadgen "+strings.Join(os.Args[1:], " "), points(p, *duration, results, samples, <-readings))
+		if err := os.WriteFile(*reportPath, []byte(chart), 0o644); err != nil {
+			log.Fatal(err)
+		}
+	}
 
 	sent := make([]key, 0, len(results)*p.per)
 	confirmed := 0

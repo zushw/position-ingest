@@ -16,7 +16,7 @@ import (
 )
 
 // read takes the metric through the text a real scrape goes through.
-func read(t *testing.T, h prometheus.Histogram) families {
+func read(t *testing.T, h prometheus.Collector) families {
 	t.Helper()
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(h)

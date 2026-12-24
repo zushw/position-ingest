@@ -18,8 +18,8 @@ publishes the numbers with charts that anyone can draw again.
 | 2 | The generator plays the same vehicles in every run | done | `8c76ece` |
 | 3 | A database with a past, in one command | done | `f6ece28` |
 | 4 | Two routes to read positions back | done | `bab9411` |
-| 5 | Reading while saving, and with the database away | done | — |
-| 6 | Charts drawn from the run | pending | — |
+| 5 | Reading while saving, and with the database away | done | `25e67b5` |
+| 6 | Charts drawn from the run | done | — |
 | 7 | The measurements | pending | — |
 | 8 | Audit | pending | — |
 | 9 | Documentation closing | pending | — |
@@ -194,3 +194,6 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
   reads a second beside 1,000 positions a second, on a computer with another heavy program running, packets slowed down
   and some got `503`; the same load without reads had none. Task 7 has to measure the reads with the computer free before
   anything is concluded.
+- `[decision]` Task 6: `-report <file>` writes the charts and their numbers. A part that could not be measured is drawn as
+  0 and named under the chart. In Docker the file needs a folder of the computer mounted, as `-v ./docs/load:/report`.
+- `[finding]` Task 6: the charts were written and read as text. They were not seen drawn on GitHub, as nothing was pushed.
