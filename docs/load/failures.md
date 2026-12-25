@@ -7,6 +7,9 @@ Measured with `sh load/failures.sh`: what happens to MongoDB on 2026-12-24, comm
 runs inside the same Docker and takes its share. The database held about 24 million positions at the start of the
 first day and 35 million at the end of the second. One position per packet, 50,000 vehicles, 2,048 connections, simulated data.
 
+**This is the easy case.** The vehicles were invented in each run, and the history had another order. The same minute without the
+database, with vehicles that have a past, is in [`results.md`](results.md), measured three times.
+
 **How to read it:** each set of runs starts with a control in which nothing goes away, and is thrown out when the control
 delivers less than 95% of the rate. "Away" is from the command that takes the part away until it takes connections again.
 "Caught up" is when less than a second of load was waiting, for good, with the load still on.
@@ -49,7 +52,7 @@ Nothing was set aside in any of them.
 the broker reached its memory limit until it was below it again, by its own log. Those devices were told to try later.
 
 This is one run. With the database in a replica set, the day before, the queue was still growing two minutes after the
-return. How it goes for longer, and with a full database, is for Stages 1.3 and 1.4.
+return. With a full database it was measured in Stage 1.3; how it goes for longer is for Stage 1.4.
 
 ## The queue full
 
@@ -75,4 +78,4 @@ MongoDB stopped for 229 s at 5,000 a second, until the queue held its million me
 - **A power cut.** `kill -9` ends a program, and the system still writes what it had been given. There is one copy of each
   part, so a lost disk is lost data.
 - **That devices send again.** The generator counts what was refused and does not repeat it.
-- **Speed.** The runs last a few minutes. Holding a rate for ten minutes is Stage 1.3.
+- **Speed.** The runs last a few minutes. Ten minutes at a fixed rate are in [`results.md`](results.md).

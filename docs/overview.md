@@ -1,6 +1,6 @@
 ---
 status: draft
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 ---
 
 # Overview — what this system is today
@@ -26,7 +26,7 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 
 | Part | What it does |
 |---|---|
-| `cmd/receiver` | validates a packet, publishes it, answers `202` after the broker confirms |
+| `cmd/receiver` | validates a packet, publishes it, answers `202` after the broker confirms; answers where a vehicle is and was |
 | `cmd/processor` | reads from the queue with several workers, saves in batches, then acknowledges |
 | `cmd/loadgen` | sends at a fixed rate, measures, and checks the database against what was confirmed |
 | `internal/position` | the packet and the rules it must follow |
@@ -34,11 +34,12 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 | `internal/queue`, `internal/store` | the only places that know RabbitMQ and MongoDB |
 | `internal/retry`, `internal/stop` | insisting without hammering, and ending on time |
 | `load/failures.sh` | takes each part away under load and says whether anything was lost |
+| `load/fill`, `load/measure.sh` | give each vehicle a past, and measure the target with it |
 
 ## 4. What it is not, yet
 
-- There are no routes to read a position back.
-- No number was measured for longer than a few seconds, or with a full database.
+- Nobody has compared it with the same system without the queue, nor looked for what limits the entry: Stage 1.4.
+- Nothing was measured for longer than ten minutes.
 
 Out of scope for good: maps, screens, login, routing, cloud, Kubernetes, several copies of the broker or the
 database.

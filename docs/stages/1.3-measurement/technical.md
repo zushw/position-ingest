@@ -20,14 +20,14 @@ publishes the numbers with charts that anyone can draw again.
 | 4 | Two routes to read positions back | done | `bab9411` |
 | 5 | Reading while saving, and with the database away | done | `25e67b5` |
 | 6 | Charts drawn from the run | done | `4123967` |
-| 7 | The measurements | pending | — |
-| 8 | Audit | pending | — |
-| 9 | Documentation closing | pending | — |
+| 7 | The measurements | done | `626ece9` |
+| 8 | Audit | done | `0d303a9`, `9be2aee`, and the two that follow them |
+| 9 | Documentation closing | done | the last commit of the Stage |
 
 **Decisions closed after approval:** approved on 2026-12-24, with the identity by minute, vehicle and moment inside the minute.
 The old measurement database is not touched: the Stage works in a Compose project of its own, with volumes of its own.
 **`[deviation]` / `[finding]` accumulated:** under *Post-execution*.
-**Waiting on the human:** whether the old measurement database is deleted, choice 5.
+**Waiting on the human:** the push; whether the old measurement database is deleted, choice 5.
 
 ## Problem
 
@@ -116,19 +116,20 @@ slower, and that decided it.
 
 ## Acceptance criteria
 
-- [ ] With 50 million positions stored for the same 50,000 vehicles, the whole system takes 10,000 positions a second for ten
+- [x] With 50 million positions stored for the same 50,000 vehicles, the whole system takes 10,000 positions a second for ten
       minutes, one per packet: at least 99% accepted, none confirmed missing, 99% saved within 1 s of arriving, the queue not
       growing, each Go service under 256 MB — tasks 1, 2, 3, 7
-- [ ] The same position sent twice is stored once, also when the copies arrive minutes apart — task 1
-- [ ] Each run ends with an error when a confirmed position is missing, also with the same vehicles in every run — task 2
-- [ ] The last position and one period of a vehicle can be read; an unknown vehicle, a bad period and more than 10,000 positions
+- [x] The same position sent twice is stored once, also when the copies arrive minutes apart — task 1
+- [x] Each run ends with an error when a confirmed position is missing, also with the same vehicles in every run — task 2
+- [x] The last position and one period of a vehicle can be read; an unknown vehicle, a bad period and more than 10,000 positions
       have a defined answer — task 4
-- [ ] With the database stopped and frozen, a read gets `503` within 2 s and packets go on getting `202` — task 5
-- [ ] Under the load of the target, 99% of the last positions answer within 50 ms and of the hours within 1 s — tasks 5, 7
-- [ ] Batches of 1, 100, 500 and 1,000 are compared, and the default is the one the numbers choose — task 7
-- [ ] A minute without the database at 10,000 a second is repeated three times in the real case, with the result written down
+- [x] With the database stopped and frozen, a read gets `503` within 2 s and packets go on getting `202` — task 5
+- [x] Under the load of the target, 99% of the last positions answer within 50 ms and of the hours within 1 s — tasks 5, 7.
+      The middle run gives 46 ms; the three gave 46, 46 and 53, so it is at the edge
+- [x] Batches of 1, 100, 500 and 1,000 are compared, and the default is the one the numbers choose — task 7
+- [x] A minute without the database at 10,000 a second is repeated three times in the real case, with the result written down
       whatever it is — task 7
-- [ ] Every number published has its conditions, and one command that produces it again with its chart — tasks 6, 7
+- [x] Every number published has its conditions, and one command that produces it again with its chart — tasks 6, 7
 
 ## Audit pre-flight
 
@@ -203,3 +204,14 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
   going on sends it twice. A program apart showed it: 5 writes ended by the deadline, and exactly 5 writes too many arrived, for
   three sizes; on Linux the difference was zero. The services run only on Linux. The test is skipped on Windows, and the full suite
   runs it.
+- `[decision]` Task 7: the batch stays at 500. With 1,000 it is a tie, and 100 is behind at times.
+- `[deviation]` Task 7: one position at a time was measured with 5 s of load, and not 20: it takes three minutes to save them.
+- `[finding]` Task 7: at the rate of the target, a minute without the database ends with 3 to 5 s of refusals, when the broker reaches
+  its memory limit. Its log has the alarm at the second they begin, in the three runs. Stage 1.4.
+- `[finding]` Task 7: the refusals of task 5 were not seen again with the computer free, at ten times the rate.
+- Audit, by a reviewer who did not write the code: no way to lose a confirmed position, nor for the final check to pass with a loss.
+  Of 12 findings, 11 were corrected in `0d303a9` and `9be2aee`. Kept: after the receiver is killed, the check may start
+  before the last positions are saved and call them missing. It errs to the safe side, and is older than this Stage.
+- `[finding]` Audit: the test of readers that do not take their answer failed beside other work. It took one of the places
+  itself, and its answers were too large for a busy computer. Corrected, and it still fails without the write deadline.
+- Contract: two new routes, and nobody consumes them outside this repository.

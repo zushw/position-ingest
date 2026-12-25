@@ -5,7 +5,7 @@ saves them in batches, without falling behind and without losing what it has con
 
 **Go · RabbitMQ · MongoDB**
 
-Work in progress: stage 2 of 5. The plan, in Portuguese, is in [PROJETO.md](PROJETO.md).
+Work in progress: stage 3 of 5. The plan, in Portuguese, is in [PROJETO.md](PROJETO.md).
 
 ```
 load generator ──HTTP──► receiver ──► RabbitMQ ──► processor ──► MongoDB
@@ -15,6 +15,15 @@ load generator ──HTTP──► receiver ──► RabbitMQ ──► process
 Each step confirms only after the next one has: the device gets `202` once the queue holds the packet, and
 the queue forgets it once MongoDB has it. A packet may be delivered twice or out of order; saving it again
 changes nothing.
+
+## What it holds
+
+On one laptop, with Docker limited to 4 cores and 4 GB and the load generator inside it: **10,000 positions a second, one per
+packet, for ten minutes**, three times, with the same 50,000 vehicles and more than 50 million positions already stored. All 18
+million were accepted and none is missing. 99% were on the disk within 0.65 s of arriving, with 20 reads a second at the same time.
+The conditions, the charts and what this does not show are in [`docs/load/results.md`](docs/load/results.md).
+
+A device that sends hours late is saved right, but slower: that part of the history is no longer in memory.
 
 ## Run it
 
@@ -29,6 +38,24 @@ It is ready a few seconds later. Then, for the load:
 ```bash
 docker compose run --rm loadgen -rate 10000 -duration 15s
 ```
+
+Where a vehicle is, and where it was:
+
+```bash
+curl "http://127.0.0.1:8090/v1/vehicles/v000001/position"
+curl "http://127.0.0.1:8090/v1/vehicles/v000001/positions?from=2026-12-24T12:00:00Z&to=2026-12-24T13:00:00Z"
+```
+
+An answer has at most 10,000 positions. When there is more, `next_from` says from what time to ask again.
+
+## Measure it
+
+```bash
+docker compose run --rm fill
+sh load/measure.sh
+```
+
+The first gives each vehicle a past, 50 million positions in all. The second takes about an hour and needs the computer free.
 
 ## Take a part away
 
