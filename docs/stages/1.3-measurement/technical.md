@@ -208,7 +208,8 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
 - `[deviation]` Task 7: one position at a time was measured with 5 s of load, and not 20: it takes three minutes to save them.
 - `[finding]` Task 7: at the rate of the target, a minute without the database ends with 3 to 5 s of refusals, when the broker reaches
   its memory limit. Its log has the alarm at the second they begin, in the three runs. Stage 1.4.
-- `[finding]` Task 7: the refusals of task 5 were not seen again with the computer free, at ten times the rate.
+- `[finding]` Task 7: the refusals of task 5 did not come from the disk, as suspected, but from a lack of processor: other heavy programs
+  were running. With the computer free there is none at ten times the rate. The proof is in `docs/load/results.md`.
 - Audit, by a reviewer who did not write the code: no way to lose a confirmed position, nor for the final check to pass with a loss.
   Of 12 findings, 11 were corrected in `0d303a9` and `9be2aee`. Kept: after the receiver is killed, the check may start
   before the last positions are saved and call them missing. It errs to the safe side, and is older than this Stage.

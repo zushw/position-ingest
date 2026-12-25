@@ -20,9 +20,8 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 ## Uncorrected findings
 
 - **The last position of a vehicle is at the edge of the 50 ms wanted**, with 99% under 46, 46 and 53 ms in the three runs of the
-  target. The four cores of Docker are almost all in use then; that this is the reason was not proven. Stage 1.5.
-- **Reads of the past are refused when another heavy program uses the computer**, at a load that alone it holds with ease. The disk is
-  the likely reason, not proven.
+  target. The four cores of Docker are almost all in use then; that this is the reason was not proven, though taking the processor away does make
+  reads slower (`../load/results.md`). Stage 1.5.
 - **One run of the previous index saved 843 a second, and only half of the reason is shown.** Right after a load the disk is still
   writing it: that alone, repeated three times, gave from 4,264 to 5,962, and from 8,668 to 9,902 some 20 s later. The slow run
   came after 50 minutes of writing without a rest. That a disk 90% full gets slower then is likely, and was not tested.

@@ -95,8 +95,21 @@ do again when a save fails.
 - A run of hours, a computer with the services apart, or a real network.
 - A device that sends hours late writes in an old minute, which is not in memory. It is saved right, and slower; how much slower
   was not measured.
-- Beside another heavy program the numbers are others. With a local language model running, 500 positions a second and 10 hours
-  read a second were enough for 169 of 200 of those reads to be refused. That they were waiting for the disk is likely, and was not proven.
+
+## Beside other heavy programs
+
+What the system needs and does not get then is a core. The same light load, 500 positions and 10 hours read a second for 20 s, from a cold
+cache, one run of each:
+
+| What else was running | One hour, half under | Refused, of 200 | One read of the disk |
+|---|---|---|---|
+| nothing | 35 ms | 0 | 1.0 ms |
+| a local language model | 454 ms | 0 | 1.2 ms |
+| the model, and 36 loops that only take processor | 840 ms | 2 | 1.1 ms |
+| the model, and the tests of this repository | 1,598 ms | 180 | 1.2 ms |
+
+The disk was the first suspect, and answered in the same time in all of them. A read is refused when it goes past 1.8 s. Nothing
+confirmed was missing in any.
 
 ## Again
 
