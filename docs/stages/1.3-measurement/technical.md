@@ -27,7 +27,7 @@ publishes the numbers with charts that anyone can draw again.
 **Decisions closed after approval:** approved on 2026-12-24, with the identity by minute, vehicle and moment inside the minute.
 The old measurement database is not touched: the Stage works in a Compose project of its own, with volumes of its own.
 **`[deviation]` / `[finding]` accumulated:** under *Post-execution*.
-**Waiting on the human:** the push; whether the old measurement database is deleted, choice 5.
+**Waiting on the human:** whether the old measurement database is deleted, choice 5.
 
 ## Problem
 
@@ -196,7 +196,8 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
   anything is concluded.
 - `[decision]` Task 6: `-report <file>` writes the charts and their numbers. A part that could not be measured is drawn as
   0 and named under the chart. In Docker the file needs a folder of the computer mounted, as `-v ./docs/load:/report`.
-- `[finding]` Task 6: the charts were written and read as text. They were not seen drawn on GitHub, as nothing was pushed.
+- `[finding]` Task 6: drawn with Mermaid, the line of the charts was almost white on white. It has a colour of its own now, seen in a
+  browser with the same library. The page of GitHub itself was not opened: the repository is private.
 - `[decision]` After review: the generator no longer refuses to start in a time that has positions. A run that shares its
   time finds positions that are not its own, and fails; so does one that confirmed nothing.
 - `[finding]` Audit: "TestABusyBrokerIsNotTakenForADeadOne" fails when run on Windows against the broker, which ends the

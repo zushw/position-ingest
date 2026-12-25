@@ -34,6 +34,7 @@ The charts are of run 3, the middle one by the answer to the device.
 ### Positions accepted a second
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2f81f7"}}}}%%
 xychart-beta
     title "Positions accepted a second"
     x-axis "seconds since the start" 10 --> 600
@@ -44,6 +45,7 @@ xychart-beta
 ### Delay from arrival to disk, 99% under
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2f81f7"}}}}%%
 xychart-beta
     title "Delay from arrival to disk, 99% under"
     x-axis "seconds since the start" 10 --> 600
@@ -54,6 +56,7 @@ xychart-beta
 ### Messages waiting in the queue, at most
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2f81f7"}}}}%%
 xychart-beta
     title "Messages waiting in the queue, at most"
     x-axis "seconds since the start" 10 --> 600

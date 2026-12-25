@@ -68,6 +68,9 @@ func points(p plan, duration time.Duration, results []result, samples []sample, 
 	return moments
 }
 
+// lineColor is seen on the light and on the dark page of GitHub. The line is drawn almost white otherwise.
+const lineColor = `%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2f81f7"}}}}%%`
+
 // markdown is the report of a run, with charts that GitHub draws from the text.
 func markdown(command string, moments []moment) string {
 	var b strings.Builder
@@ -86,9 +89,9 @@ func markdown(command string, moments []moment) string {
 			values = append(values, fmt.Sprintf("%g", math.Round(v*1000)/1000))
 			top = max(top, v)
 		}
-		fmt.Fprintf(&b, "\n## %s\n\n```mermaid\nxychart-beta\n    title \"%s\"\n    x-axis \"seconds since the start\" %d --> %d\n"+
+		fmt.Fprintf(&b, "\n## %s\n\n```mermaid\n%s\nxychart-beta\n    title \"%s\"\n    x-axis \"seconds since the start\" %d --> %d\n"+
 			"    y-axis \"%s\" 0 --> %g\n    line [%s]\n```\n",
-			title, title, seconds(moments[0]), seconds(moments[len(moments)-1]), unit, max(1, math.Ceil(top*1.1)), strings.Join(values, ", "))
+			title, lineColor, title, seconds(moments[0]), seconds(moments[len(moments)-1]), unit, max(1, math.Ceil(top*1.1)), strings.Join(values, ", "))
 		if len(missing) > 0 {
 			fmt.Fprintf(&b, "\nNot measured, and drawn as 0: %s.\n", strings.Join(missing, ", "))
 		}

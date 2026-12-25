@@ -75,7 +75,7 @@ func TestTheReportHasThreeChartsAndTheirNumbers(t *testing.T) {
 	})
 	for _, want := range []string{
 		"loadgen -rate 10000",
-		"```mermaid\nxychart-beta\n",
+		"```mermaid\n" + lineColor + "\nxychart-beta\n", // without the colour the line is almost white on white
 		`x-axis "seconds since the start" 10 --> 20`,
 		"line [10000, 10000]",
 		"line [0.25, 0]",
