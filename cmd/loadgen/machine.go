@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -55,4 +57,19 @@ func syncTemp() (sync func() error, clean func()) {
 			_ = f.Close()
 			_ = os.Remove(f.Name())
 		}
+}
+
+// peakMemory is the most this process has held, as Linux counts it. It is false elsewhere.
+func peakMemory() (bytes int, ok bool) {
+	status, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return 0, false
+	}
+	for line := range strings.Lines(string(status)) {
+		if rest, found := strings.CutPrefix(line, "VmHWM:"); found {
+			kb, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(rest), " kB"))
+			return kb << 10, err == nil
+		}
+	}
+	return 0, false
 }

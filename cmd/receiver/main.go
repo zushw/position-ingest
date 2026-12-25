@@ -1,5 +1,6 @@
 // Command receiver takes packets over HTTP and puts them in the queue. It says 202 only after the
-// broker has confirmed that it holds the packet.
+// broker has confirmed that it holds the packet. It also answers the reads, straight from the database, without
+// which packets are received all the same.
 package main
 
 import (
@@ -16,12 +17,12 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/zushw/position-ingest/internal/config"
 	"github.com/zushw/position-ingest/internal/position"
 	"github.com/zushw/position-ingest/internal/queue"
 	"github.com/zushw/position-ingest/internal/stop"
+	"github.com/zushw/position-ingest/internal/store"
 )
 
 const (
@@ -57,15 +58,25 @@ func run(ctx context.Context) error {
 	if err := queue.CheckURL(url); err != nil {
 		return err
 	}
+	mongoURI := config.String("MONGO_URI", "mongodb://localhost:27017")
+	if err := store.CheckURI(mongoURI); err != nil {
+		return err
+	}
+	// Connect and not Open: creating the history is the processor's, and starting must not wait for the database.
+	db, err := store.Connect(mongoURI, config.String("MONGO_DATABASE", "positions"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
 	listener, err := net.Listen("tcp", config.String("ADDR", ":8080"))
 	if err != nil {
 		return err
 	}
 	log.Printf("receiving on %s", listener.Addr())
-	return serve(ctx, listener, url, queue.Positions, channels)
+	return serve(ctx, listener, url, queue.Positions, channels, db)
 }
 
-func serve(ctx context.Context, listener net.Listener, url string, q queue.Queue, channels int) error {
+func serve(ctx context.Context, listener net.Listener, url string, q queue.Queue, channels int, db history) error {
 	// The broker outlives the signal to stop: requests already here still wait for its answer.
 	brokerCtx, letGo := context.WithCancel(context.WithoutCancel(ctx))
 	defer letGo()
@@ -75,11 +86,7 @@ func serve(ctx context.Context, listener net.Listener, url string, q queue.Queue
 		close(gone)
 	}()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/positions", receive(broker))
-	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
-	mux.Handle("GET /metrics", promhttp.Handler())
-	srv := &http.Server{Handler: mux, ReadTimeout: readTimeout, IdleTimeout: idleTimeout}
+	srv := &http.Server{Handler: routes(broker, db), ReadTimeout: readTimeout, IdleTimeout: idleTimeout}
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(listener) }()

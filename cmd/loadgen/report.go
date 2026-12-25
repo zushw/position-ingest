@@ -27,10 +27,15 @@ func reportAnswers(results []result, sending time.Duration) {
 	if len(took) == 0 {
 		return
 	}
+	fmt.Printf("answer    %s (accepted only)\n", percentiles(took))
+}
+
+// percentiles of times in order, of which there is at least one.
+func percentiles(took []time.Duration) string {
 	at := func(q float64) time.Duration {
 		return took[int(math.Ceil(q*float64(len(took))))-1].Round(100 * time.Microsecond)
 	}
-	fmt.Printf("answer    p50 %s  p95 %s  p99 %s  max %s (accepted only)\n", at(.5), at(.95), at(.99), at(1))
+	return fmt.Sprintf("p50 %s  p95 %s  p99 %s  max %s", at(.5), at(.95), at(.99), at(1))
 }
 
 // acceptedTimes leaves the refusals out: they are quick, and would make a system that refuses look fast.
@@ -97,16 +102,21 @@ func quantile(before, after families, name string, q float64) (float64, bool) {
 }
 
 func scrape(url string) families {
-	res, err := http.Get(url)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer res.Body.Close()
-	got, err := parse(res.Body)
+	got, err := tryScrape(url)
 	if err != nil {
 		log.Fatal(err)
 	}
 	return got
+}
+
+// tryScrape is for the readings taken during a run, which go on without one that failed.
+func tryScrape(url string) (families, error) {
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	return parse(res.Body)
 }
 
 func parse(text io.Reader) (families, error) {

@@ -70,6 +70,15 @@ services:
     profiles: [load]
     entrypoint: [loadgen, -target, "http://receiver:8080", -metrics, "http://processor:8080/metrics", -mongo, "mongodb://mongo:27017", -amqp, "amqp://app:app@rabbitmq:5672/"]
 
+  # docker compose run --rm fill
+  # Gives each of the 50,000 vehicles a past of 1,000 positions: 50 million in all. It takes several minutes.
+  fill:
+    image: position-ingest
+    profiles: [load]
+    entrypoint: [fill, -mongo, "mongodb://mongo:27017"]
+    depends_on:
+      mongo: { condition: service_healthy }
+
   # docker compose run --rm test
   # Every test, against the real services and with the race detector.
   test:

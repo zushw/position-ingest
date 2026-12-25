@@ -27,12 +27,14 @@ Kinds of test: `unit` · `int` (real services) · `contract` (HTTP) · `worker` 
 |---|---|---|
 | `REC` | `10-receiving.md` | what a device may send and what the answer means |
 | `SAV` | `20-saving.md` | from the queue to the database |
+| `READ` | `30-reading.md` | what can be asked about a vehicle |
 
 ## 2. Scoreboard
 
-**21 rules** in total — recount with `grep -c '^| BR-' docs/business-rules/[1-8]*.md`.
+**31 rules** in total — recount with `grep -c '^| BR-' docs/business-rules/[1-8]*.md`.
 
 | File | Rules |
 |---|---|
 | `10-receiving.md` | 11 |
-| `20-saving.md` | 10 |
+| `20-saving.md` | 11 |
+| `30-reading.md` | 9 |

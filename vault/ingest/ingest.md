@@ -1,6 +1,6 @@
 ---
 tags: [ingest]
-last_verified_commit: c7f561b
+last_verified_commit: 626ece9
 ---
 
 # The path of a packet
@@ -16,6 +16,19 @@ last_verified_commit: c7f561b
 
 One message in the queue is one packet, with 1 to 100 positions.
 
+## How a position is kept, and read
+
+`{_id: {m: 14:32, v: "v000123", s: 7250}, lat, lon}`: the minute, the vehicle, the milliseconds inside the minute. The collection is
+kept in that order and has no other index (ADR 1.3.0001). What arrives now goes to the end, and a vehicle is together inside each
+minute, so an hour of it is 60 small ranges in one request.
+
+| Read | Where |
+|---|---|
+| `GET /v1/vehicles/{id}/position` | `cmd/receiver/read.go`, `lastPosition`; from `last_positions` |
+| `GET /v1/vehicles/{id}/positions?from=&to=` | `cmd/receiver/read.go`, `period`; `Between` in the store |
+
+The receiver starts and receives without the database; only the reads need it.
+
 ## Where each limit is
 
 | Limit | Value | Where |
@@ -26,12 +39,16 @@ One message in the queue is one packet, with 1 to 100 positions.
 | silence of the broker before it is replaced | 10 s | `internal/queue/socket.go` |
 | messages waiting for the broker at once | 10,000 | `internal/queue/queue.go` |
 | an idle connection of a device | 2 minutes | `cmd/receiver/main.go` |
+| reads at once, and one read | 32; 1.8 s of the database, 5 s in all; 10,000 positions | `cmd/receiver/read.go` |
 | a stop | 5 s for all that is in hand, 9 s for the whole process | `cmd/processor/main.go`, `internal/stop/stop.go` |
 | memory | broker 1024 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
 | the broker's log in memory, and its alarm | 128 MiB, 850 MiB | `deploy/rabbitmq.conf` |
 
 ## What bites
 
+- Asked for a list of identities, or for the order, MongoDB 9.0 reads everything in between, or everything there is. Ask for one
+  range for each minute, and sort in Go.
+- A database with the history of before ADR 1.3.0001 is refused at the start, and not touched.
 - Each worker has a channel of its own, so "acknowledge everything up to here" covers only its own messages.
 - The broker confirms a message even when no queue takes it. `queue.go` publishes as mandatory and looks for what
   came back; from the first one on, it refuses everything until the next session declares the queue again.

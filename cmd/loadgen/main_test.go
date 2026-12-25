@@ -11,10 +11,12 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/zushw/position-ingest/internal/position"
 )
 
 // read takes the metric through the text a real scrape goes through.
-func read(t *testing.T, h prometheus.Histogram) families {
+func read(t *testing.T, h prometheus.Collector) families {
 	t.Helper()
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(h)
@@ -68,16 +70,63 @@ func stored(keys ...key) iter.Seq2[key, error] {
 	}
 }
 
-// One confirmed position was lost, and one that was refused was saved: the totals agree and the loss is real.
+// One confirmed position was lost, and one that was refused was saved: the totals agree and the loss is real. A
+// position that this run did not send means that another one wrote in its time, and then nothing is proven.
 func TestMissingComparesPositionsAndNotTotals(t *testing.T) {
-	confirmed := []key{{2, 10}, {1, 20}, {1, 10}}
-	got, err := missing(confirmed, stored(key{1, 10}, key{1, 15}, key{2, 10}))
-	if err != nil || got != 1 {
-		t.Errorf("missing = %d (%v), want 1", got, err)
+	sent := func() []key {
+		return []key{{milli: 10, vehicle: 2, confirmed: true}, {milli: 20, vehicle: 1, confirmed: true},
+			{milli: 15, vehicle: 1}, {milli: 60_005, vehicle: 0, confirmed: true}, {milli: 10, vehicle: 1, confirmed: true}}
 	}
-	if got, err := missing(confirmed, stored(key{1, 10}, key{1, 20}, key{2, 10}, key{9, 1})); err != nil || got != 0 {
-		t.Errorf("missing = %d (%v), want 0", got, err)
+	at := func(vehicle int32, milli int64) key { return key{milli: milli, vehicle: vehicle} }
+	// In the order of the database: by minute, then vehicle, then time.
+	lost, others, err := compare(sent(), stored(at(1, 10), at(1, 15), at(2, 10), at(0, 60_005)))
+	if err != nil || lost != 1 || others != 0 {
+		t.Errorf("lost %d, not of this run %d (%v), want 1 and 0", lost, others, err)
 	}
+	lost, others, err = compare(sent(), stored(at(1, 10), at(1, 20), at(2, 10), at(9, 30), at(0, 60_005), at(3, 60_006)))
+	if err != nil || lost != 0 || others != 2 {
+		t.Errorf("lost %d, not of this run %d (%v), want 0 and 2", lost, others, err)
+	}
+	if _, _, err := compare(sent(), stored(at(2, 10), at(1, 10))); err == nil {
+		t.Error("positions out of their order were compared as if they were in it")
+	}
+}
+
+// The vehicles are the same in every run, as real ones are, and they do not send in the order of their names,
+// which would put each batch side by side in the database.
+func TestTheSameVehiclesSendMixedInEveryRun(t *testing.T) {
+	for _, vehicles := range []int{1, 2, 100, 50_000} {
+		first := plan{packetRate: 100, per: 1, vehicles: vehicles, start: time.Unix(1_800_000_000, 0)}
+		later := plan{packetRate: 100, per: 1, vehicles: vehicles, start: time.Unix(1_800_100_000, 0)}
+		sent := map[string]bool{}
+		neighbours, before := 0, ""
+		for i := range vehicles {
+			name := vehicleOf(t, first, i)
+			if again := vehicleOf(t, later, i+vehicles); again != name {
+				t.Fatalf("packet %d is of %s in one run and of %s in the next turn of another", i, name, again)
+			}
+			sent[name] = true
+			if before != "" && name == fmt.Sprintf("v%06d", first.vehicle(i-1)+1) {
+				neighbours++
+			}
+			before = name
+		}
+		if len(sent) != vehicles {
+			t.Errorf("%d of %d vehicles sent in one turn", len(sent), vehicles)
+		}
+		if vehicles >= 100 && neighbours > 0 {
+			t.Errorf("%d of %d packets came right after the vehicle before in name", neighbours, vehicles)
+		}
+	}
+}
+
+func vehicleOf(t *testing.T, p plan, i int) string {
+	t.Helper()
+	packet, err := position.Decode(p.body(i))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return packet.VehicleID
 }
 
 func TestRefusalsStayOutOfThePercentiles(t *testing.T) {

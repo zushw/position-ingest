@@ -83,3 +83,23 @@ at the start, special addresses. It worked, and from then on the question was ho
 needed. Even after the cause was known, two solutions were compared and both kept naming a number of servers. Going back to
 the line and asking what it had meant to say gave the answer: only the disk. 74 lines went out and 10 came in, and it holds in
 every arrangement that was tried, where each of the other two failed in one.
+
+## L9 — the first correction that worked was recommended
+
+The index of the history was slow, a period of ten minutes in front of it gave seven times the speed in forty seconds, and that
+went into the plan. A longer run had already shown the speed falling by half, and the plan called the reason "likely". Looking
+for it showed that the vehicles were being sent in the order of their names. Sent mixed, the correction fell from 45,000 to
+3,000 a second in three minutes. The period was too long: the part of the index in use grew until it did not fit in memory.
+The same search asked what the index was for, and found that the identity of the position could do its work.
+
+## L10 — the minute was written twice
+
+The identity proposed was minute, vehicle and time, and the time already has the minute. The repetition did no harm that showed,
+so nobody asked what it was for. Writing one real record would have shown it.
+
+The correction then made a mistake of its own. The option without the minute had been put aside with a reckoning: to read an
+hour of one vehicle it passes by 36 million records and uses 720. That was right and enough. It was measured all the same, and
+went into the table of the options, where somebody had to spend time on it. A reckoning that rules out by a wide margin ends
+the matter in one line. Measuring is for what it does not settle, and there it was useful: it showed that the advantage in disk of
+keeping many positions in one record came from every position having the same coordinates, and that the speed of the present
+way goes from 843 to 10,396 with the state of the disk.

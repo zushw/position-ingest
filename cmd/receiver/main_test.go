@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -96,4 +97,33 @@ func TestBadPacketNeverReachesTheQueue(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Creating the history is the processor's: a receiver that did it would wait for the database before taking a packet.
+func TestTheReceiverStartsWithoutADatabase(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	_ = free.Close()
+	t.Setenv("ADDR", address)
+	t.Setenv("MONGO_URI", "mongodb://127.0.0.1:1")
+	t.Setenv("AMQP_URL", "amqp://127.0.0.1:1/")
+	ctx, stop := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() { ended <- run(ctx) }()
+	defer func() {
+		stop()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+	}()
+	for start := time.Now(); time.Since(start) < 5*time.Second; time.Sleep(50 * time.Millisecond) {
+		if res, err := http.Get("http://" + address + "/healthz"); err == nil {
+			_ = res.Body.Close()
+			return
+		}
+	}
+	t.Error("not receiving 5 s after the start")
 }

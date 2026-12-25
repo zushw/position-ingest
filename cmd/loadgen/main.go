@@ -34,8 +34,8 @@ func main() {
 	}
 }
 
-// measure is false when something that was confirmed is missing, when a good message was set aside, or when it could not
-// find out.
+// measure is false when something that was confirmed is missing, when a good message was set aside, when another run
+// wrote in the same time, when nothing was confirmed, or when it could not find out.
 func measure() bool {
 	target := flag.String("target", "http://localhost:8090", "receiver")
 	metrics := flag.String("metrics", "http://localhost:8091/metrics", "processor metrics")
@@ -46,24 +46,36 @@ func measure() bool {
 	vehicles := flag.Int("vehicles", 50000, "vehicles taking turns")
 	duration := flag.Duration("duration", 30*time.Second, "how long to send")
 	conns := flag.Int("conns", 2048, "connections; too few and the test measures them, not the system")
+	readRate := flag.Float64("reads", 0, "reads per second during the load: in turns a last position and one hour of a vehicle")
+	readsFrom := flag.String("reads-from", "", "the hours read are after this time (RFC 3339); by default, an hour before the start")
+	readsTo := flag.String("reads-to", "", "the hours read are before this time (RFC 3339); by default, the start")
+	reportPath := flag.String("report", "", "write the charts of the run to this file, in Markdown")
 	calibrate := flag.Bool("calibrate", false, "only call the health route, to find the limit of the generator itself")
 	flag.Parse()
 
-	p := plan{run: fmt.Sprintf("r%d-", time.Now().Unix()), packetRate: float64(*rate) / float64(*per), per: *per, vehicles: *vehicles}
+	p := plan{packetRate: float64(*rate) / float64(*per), per: *per, vehicles: *vehicles}
 	if err := p.check(); err != nil {
 		log.Fatal(err)
 	}
+	now := time.Now()
+	readPlan := reads{vehicles: *vehicles, from: timeOr(*readsFrom, now.Add(-time.Hour)), to: timeOr(*readsTo, now)}
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: time.Minute, MaxIdleConnsPerHost: *conns, MaxConnsPerHost: *conns}}
 	send := func(i int) int { return call(client, http.MethodPost, *target+"/v1/positions", p.body(i)) }
 	if *calibrate {
 		send = func(int) int { return call(client, http.MethodGet, *target+"/healthz", nil) }
 	}
 
+	ctx := context.Background()
+	var db *store.Store
 	var before families
 	var aside int
 	if !*calibrate {
-		before = scrape(*metrics)
 		var err error
+		if db, err = store.Connect(*mongoURI, "positions"); err != nil {
+			log.Fatal(err)
+		}
+		defer db.Close()
+		before = scrape(*metrics)
 		if aside, err = setAside(*amqpURL, queue.Positions); err != nil {
 			log.Fatal(err)
 		}
@@ -76,6 +88,11 @@ func measure() bool {
 		go func() { watched <- watch(watching, *amqpURL, queue.Positions) }()
 	}
 	go func() { jumped <- worstJump(watching, clocks(time.Now())) }()
+	readings := make(chan []families, 1)
+	charted := *reportPath != "" && !*calibrate
+	if charted && *duration < 2*pointEvery {
+		log.Fatalf("a chart needs a load of at least %s", 2*pointEvery)
+	}
 	machine := make(chan [2]worst, 1)
 	go func() {
 		sync, clean := syncTemp()
@@ -84,32 +101,48 @@ func measure() bool {
 		machine <- [2]worst{pause, disk}
 	}()
 	p.start = time.Now()
+	read := make(chan string, 1)
+	if *readRate > 0 && !*calibrate {
+		go func() { read <- readWhileSending(readPlan, *target, *readRate, p.start, *duration) }()
+	} else {
+		read <- ""
+	}
+	if charted {
+		go func() { readings <- scrapeEvery(watching, *metrics, p.start) }()
+	}
 	results := run(p, int(p.packetRate*duration.Seconds()), *conns, send)
 	sending := time.Since(p.start)
 	stopWatching()
 	samples := <-watched
 	fmt.Printf("asked     %d positions/s, %.0f packets/s, %d per packet, for %s\n", *rate, p.packetRate, *per, *duration)
 	reportAnswers(results, sending)
+	fmt.Print(<-read)
 	m := <-machine
 	fmt.Printf("machine   stood still for at most %s; slowest sync of the disk %s\n", m[0], m[1])
 	if *calibrate {
 		return true
 	}
 	reportFailures(p, results, samples)
-
-	ctx := context.Background()
-	db, err := store.Open(ctx, *mongoURI, "positions", false)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer db.Close()
-	var confirmed []key
-	for _, r := range results {
-		if r.status == http.StatusAccepted {
-			confirmed = append(confirmed, p.keys(r.packet)...)
+	if charted {
+		chart := markdown(command(flag.CommandLine), points(p, *duration, results, samples, <-readings))
+		if err := os.WriteFile(*reportPath, []byte(chart), 0o644); err != nil {
+			log.Fatal(err)
 		}
 	}
-	waited, err := waitUntilSaved(ctx, db, p.run, len(confirmed))
+
+	sent := make([]key, 0, len(results)*p.per)
+	confirmed := 0
+	for _, r := range results {
+		for _, k := range p.keys(r.packet) {
+			k.confirmed = r.status == http.StatusAccepted
+			if k.confirmed {
+				confirmed++
+			}
+			sent = append(sent, k)
+		}
+	}
+	from, to := p.recordedAt(0, 0), p.due(len(results)-1)
+	waited, err := waitUntilSaved(ctx, db, from, to, confirmed)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -119,17 +152,38 @@ func measure() bool {
 	}
 	reportProcessor(before, scrape(*metrics))
 
-	lost, err := missing(confirmed, p.stored(ctx, db))
+	lost, others, err := compare(sent, storedKeys(ctx, db, from, to))
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("check     confirmed %d positions, of which missing in the database: %d\n", len(confirmed), lost)
+	fmt.Printf("check     confirmed %d positions, of which missing in the database: %d\n", confirmed, lost)
+	if confirmed == 0 {
+		fmt.Println("NOT VALID nothing was confirmed, so nothing was proven")
+	}
+	if others > 0 {
+		fmt.Printf("NOT VALID %d positions in the time of this run are not its own: something else was writing\n", others)
+	}
+	if peak, ok := peakMemory(); ok {
+		fmt.Printf("memory    the generator took at most %d MB\n", peak>>20)
+	}
 	asideNow, err := setAside(*amqpURL, queue.Positions)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("set aside %d messages\n", asideNow-aside)
-	return lost == 0 && asideNow == aside
+	return passed(confirmed, lost, others, asideNow-aside)
+}
+
+// timeOr reads a time given by hand, and stops on one it cannot read.
+func timeOr(given string, otherwise time.Time) time.Time {
+	if given == "" {
+		return otherwise
+	}
+	t, err := time.Parse(time.RFC3339, given)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return t
 }
 
 // run sends packet i when it is due, for every i below total.
@@ -159,7 +213,6 @@ func run(p plan, total, conns int, send func(i int) int) []result {
 
 // plan says which packet is due when, and what is in it.
 type plan struct {
-	run        string // the prefix of every vehicle of this run
 	start      time.Time
 	packetRate float64
 	per        int
@@ -194,7 +247,7 @@ func (p plan) recordedAt(i, k int) time.Time {
 }
 
 func (p plan) body(i int) []byte {
-	packet := position.Packet{VehicleID: fmt.Sprintf("%s%06d", p.run, i%p.vehicles)}
+	packet := position.Packet{VehicleID: vehicleName(p.vehicle(i))}
 	for k := range p.per {
 		packet.Positions = append(packet.Positions, position.Position{
 			RecordedAt: p.recordedAt(i, k),
