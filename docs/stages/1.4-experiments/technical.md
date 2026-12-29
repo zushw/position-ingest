@@ -227,4 +227,5 @@ on the scripts of `d589b34` and right after the change. The containers were not 
 - `[finding]` The 95% of a fall counted from after the database had stopped. It counts from before.
 - `[finding]` Only the falls read the limit of the broker's log back. `load/measure.sh` does too, by the same lines, in
   `load/common.sh`.
-
+- `[finding]` The test of the time of a `503` allowed 6 s, and the criterion says under 5. It is 5.
+- `[finding]` No test closed the connections of the database with the receiver running, which is what stopping it does. One does.

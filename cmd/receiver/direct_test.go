@@ -140,7 +140,7 @@ func TestSavingDirectlyRefusesWhileTheDatabaseIsAway(t *testing.T) {
 	// Several at once, in the same group or in groups that wait for one another: all are answered in time.
 	var wg sync.WaitGroup
 	for i := range 20 {
-		wg.Go(func() { refused(fmt.Sprintf("waiting-%d", i), confirmTimeout+time.Second) })
+		wg.Go(func() { refused(fmt.Sprintf("waiting-%d", i), 5*time.Second) })
 	}
 	wg.Wait()
 	for range 3 {
@@ -173,6 +173,28 @@ func TestWhatWaitsIsRefusedWhenASaveFails(t *testing.T) {
 		t.Errorf("answer %d after %s, want 503 when the first save fails", got, took)
 	}
 	wg.Wait()
+}
+
+// A database that is stopped closes its connections, where a frozen one keeps them open.
+func TestSavingDirectlyRefusesWhenTheDatabaseClosesItsConnections(t *testing.T) {
+	target, database, stored := started(t, "true")
+	taken(t, target, "first")
+	database.Cut()
+	refused := func(vehicle string, within time.Duration) {
+		t.Helper()
+		start := time.Now()
+		got := send(t.Context(), target, vehicle)
+		if took := time.Since(start); got != http.StatusServiceUnavailable || took > within {
+			t.Errorf("answer %d after %s, want 503 under %s", got, took, within)
+		}
+	}
+	refused("first-away", 5*time.Second)
+	refused("late", 500*time.Millisecond)
+	database.Restore()
+	taken(t, target, "after")
+	if !stored("after") {
+		t.Error("confirmed and not stored")
+	}
 }
 
 func TestSavingDirectlyStartsWithoutTheDatabase(t *testing.T) {
