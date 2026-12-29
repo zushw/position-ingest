@@ -18,7 +18,7 @@ because the comparison would otherwise show a defect of the configuration as if 
 | 2 | The limit of the broker's log has effect, and a refusal in a minute without the database is a failure | done | `53c9281` |
 | 3 | The receiver can save directly, only to be measured | done | `15e29b1` |
 | 4 | One command for each measurement | done | `d589b34` |
-| 5 | The measurements | pending | — |
+| 5 | The measurements | done | the one that adds `docs/load/queue.md` |
 | 6 | Audit | pending | — |
 | 7 | Documentation closing | pending | — |
 
@@ -229,3 +229,19 @@ on the scripts of `d589b34` and right after the change. The containers were not 
   `load/common.sh`.
 - `[finding]` The test of the time of a `503` allowed 6 s, and the criterion says under 5. It is 5.
 - `[finding]` No test closed the connections of the database with the receiver running, which is what stopping it does. One does.
+
+**Task 5.** A light run of the parts passed on real containers first. Then all that the plan lists as "always", three times each, on
+2026-12-29; the cases that depended on cores being left over were not run, since none was. The queue refused nothing in its three
+falls, and it holds the target, so neither condition for giving the question back to the owner was met.
+
+- `[finding]` The falls with the queue refused nothing and two of the three answered very late, up to 42 s. The scripts do not look at it, and
+  the plan had no criterion for it. The measurements stopped there until the reason was looked for: the disk, which at
+  times takes 20 times longer to confirm. The change of 64 MiB is not the reason. Why the disk does it was not found.
+- `[decision]` Each `queue`, `direct` and `ceiling` now says how long the disk took to confirm (`d035e66`). The rule, set before those runs: above
+  10 ms on average a run is repeated, and both are shown. None was. The falls came before that and do not have it.
+- `[decision]` `direct-fall-1` had the tests of another project beside it for 39 s. It was given up before its result was read, and
+  `direct-fall-4` took its place.
+- `[finding]` A guess that did not hold: 256 messages at a time are allowed on the way to the queue, 32 for each of 8 channels, and that
+  seemed to be what a slow disk multiplies. With 32 channels nothing changed. The channels stay at 8.
+- `[finding]` The first probe of the disk wrote zeros, and Windows hardly wrote them. It was done again with random data.
+- `[finding]` The plan expected a core less to take about a quarter of the rate. It took 16%.
