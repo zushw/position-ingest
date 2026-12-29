@@ -100,22 +100,25 @@ normal() { # takes back what a part changed
 trap 'docker rm -f $loader >/dev/null 2>&1 || true; normal || true; rm -f "$first" "$second"' EXIT
 trap 'exit 130' INT TERM
 
-# Processor time: of each container from its own account, and of the whole Linux that Docker runs on from /proc/stat.
+# Processor time: of each container from its own account, and of the whole Linux that Docker runs on from /proc/stat. And how
+# long the disk takes to confirm what was written, which nobody here controls and which decides how long an answer takes.
 reading() (
   for c in $containers loadgen=$loader; do
-    docker exec "${c#*=}" cat /proc/uptime /sys/fs/cgroup/cpu.stat /proc/stat 2>/dev/null |
+    docker exec "${c#*=}" cat /proc/uptime /sys/fs/cgroup/cpu.stat /proc/stat /proc/diskstats 2>/dev/null |
       awk -v name="${c%%=*}" 'NR == 1 {up = $1} /^usage_usec/ {own = $2} /^cpu / {all = $2 + $3 + $4 + $7 + $8 + $9}
-        END {if (own != "") print name, up, own, all}' &
+        $3 ~ /^sd[a-z]+$/ {confirmed += $19; took += $20} END {if (own != "") print name, up, own, all, confirmed, took}' &
   done
   wait
 )
 used() { # between the two readings; no total unless every container was read both times
-  awk -v expected="$read_of loadgen" 'NR == FNR {up[$1] = $2; own[$1] = $3; all[$1] = $4; next}
+  awk -v expected="$read_of loadgen" 'NR == FNR {up[$1] = $2; own[$1] = $3; all[$1] = $4; confirmed[$1] = $5; took[$1] = $6; next}
     $1 in up {s = $2 - up[$1]; c = ($3 - own[$1]) / 1e6 / s; sum += c; whole = ($4 - all[$1]) / 100 / s; seen[$1] = 1
+      n = $5 - confirmed[$1]; each = n ? ($6 - took[$1]) / n : 0; often = n / s
       printf "cpu       %-9s %.2f cores\n", $1, c}
     END {n = split(expected, e, " "); for (i = 1; i <= n; i++) if (!(e[i] in seen)) missing = missing " " e[i]
       if (missing != "") {print "NOT VALID no processor reading of" missing; exit 1}
-      printf "cpu       together  %.2f cores; the whole Linux of Docker %.2f\n", sum, whole}' "$first" "$second"
+      printf "cpu       together  %.2f cores; the whole Linux of Docker %.2f\n", sum, whole
+      printf "disk      %.1fms to confirm what was written, %.0f times a second\n", each, often}' "$first" "$second"
 }
 # A load with the processor it takes, read a quarter and three quarters of the way, in $out/$part.txt.
 measured() { # seconds, then what else the generator takes
