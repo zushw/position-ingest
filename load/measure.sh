@@ -24,7 +24,8 @@
 #
 # COMPOSE_PROJECT_NAME picks the database that is measured.
 #
-# Refusals fail a part, but in direct-fall-N and ceiling-*, and in batches of 1. queue-N, direct-N and ceiling-* start the
+# Refusals fail a part, but in direct-fall-N and ceiling-*, and in batches of 1. So does less than 95% of the rate in target-N,
+# queue-N and direct-N; fall-N says that it was late, and passes. queue-N, direct-N and ceiling-* start the
 # same way: containers made again, a control of 10 s in their own configuration, 20 s of pause.
 #
 # It needs the computer free: each part but the falls has a control of 10 s, and stops when it is not; with 3 cores it
@@ -53,7 +54,10 @@ load() { # seconds, then what else the generator takes
 }
 passed() { grep -q 'missing in the database: 0$' "$1" && grep -q '^set aside 0 ' "$1" && ! grep -q '^NOT VALID' "$1"; }
 taken_all() { grep -qE '^answers +map\[202:[0-9]+\]' "$1"; } # nothing refused or left without an answer
-kept() { passed "$1" && taken_all "$1"; }
+on_time() { # what was accepted, at 95% of the rate or more: a load that ends late had answers that came late
+  awk -v rate="$rate" '/^accepted/ {for (i = 1; i <= NF; i++) if ($i == "packets/s") got = $(i-1)} END {exit !(got >= rate * 0.95)}' "$1"
+}
+kept() { passed "$1" && taken_all "$1" && on_time "$1"; }
 control() { # "may": it says what it got, and goes on
   load 10 >$out/control.txt || true
   got=$(awk '/^accepted/ {for (i = 1; i <= NF; i++) if ($i == "packets/s") print $(i-1)}' $out/control.txt)
@@ -117,6 +121,7 @@ used() { # between the two readings; no total unless every container was read bo
       printf "cpu       %-9s %.2f cores\n", $1, c}
     END {n = split(expected, e, " "); for (i = 1; i <= n; i++) if (!(e[i] in seen)) missing = missing " " e[i]
       if (missing != "") {print "NOT VALID no processor reading of" missing; exit 1}
+      if (!often) {print "NOT VALID no reading of the disk"; exit 1}
       printf "cpu       together  %.2f cores; the whole Linux of Docker %.2f\n", sum, whole
       printf "disk      %.1fms to confirm what was written, %.0f times a second\n", each, often}' "$first" "$second"
 }
@@ -185,6 +190,7 @@ for part in "$@"; do
   fall-*)
     check=passed
     sh load/failures.sh "$rate" "${SECONDS_OF_FALL:-60}" mongo-stop >>$out/$part.txt || failed="$failed $part"
+    on_time $out/$part.txt || echo "LATE      nothing is lost by it, but the load ended after its time: see how long the answers took" >>$out/$part.txt
     ;;
   direct-fall-*)
     check=passed changed=1
