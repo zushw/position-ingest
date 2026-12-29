@@ -1,0 +1,8 @@
+# 3 of the 4 cores for everything, the load generator included, to see whether their time is what limits the entry
+# (load/measure.sh, ceiling-cores-N).
+services:
+  rabbitmq: { cpuset: "0-2" }
+  mongo: { cpuset: "0-2" }
+  receiver: { cpuset: "0-2" }
+  processor: { cpuset: "0-2" }
+  loadgen: { cpuset: "0-2" }

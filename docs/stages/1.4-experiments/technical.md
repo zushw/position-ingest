@@ -16,8 +16,8 @@ because the comparison would otherwise show a defect of the configuration as if 
 |---|---|---|---|
 | 1 | The state of the work is right, and this plan is in the repository | done | the one that adds this file |
 | 2 | The limit of the broker's log has effect, and a refusal in a minute without the database is a failure | done | `53c9281` |
-| 3 | The receiver can save directly, only to be measured | done | the one of this line |
-| 4 | One command for each measurement | pending | — |
+| 3 | The receiver can save directly, only to be measured | done | `15e29b1` |
+| 4 | One command for each measurement | done | the one of this line |
 | 5 | The measurements | pending | — |
 | 6 | Audit | pending | — |
 | 7 | Documentation closing | pending | — |
@@ -196,3 +196,19 @@ saved, which is the case under load. A test with that case was added, and seen f
   failure, are most of them.
 - `[finding]` With the database away, the first packets still wait up to 4.5 s, until the first save fails. The generator holds
   load back in that time, which task 5 has to take into account.
+
+**Task 4.** Every part ran once, short and light, on the full database, with its files in `results/short/`, and left the containers
+as they were. These are not measurements: a language model was running. Also seen: an interrupted part putting the containers
+back; the guard of the queue stopping with a message waiting; a fall being thrown out, with a stand-in for Docker.
+
+- `[deviation]` `load/failures.sh` changed too, since the fall without the queue is its `mongo-stop`: there, refusals pass, and a
+  line says how many packets were answered while the database was away, of how many were due.
+- `[deviation]` "The generator falls behind" is judged over the whole absence: less than 95% of what was due, answered in it. Judged
+  at each moment, every run without the queue would be thrown out, since the first packets wait until the first save fails.
+- `[deviation]` `compose.yaml` gives the receiver `PUBLISH_CHANNELS`, for the case with 32 channels.
+- `[deviation]` `load/no-disk.yaml` moves all the data of the broker to memory, and not the log alone: the broker starts empty, and the
+  volume is not written.
+- `[finding]` A memory mount in the place of the volume was silently not given: Compose keeps the volume the image declares when it
+  makes the container again. The first short run of `ceiling-disk` measured the usual broker and said nothing. The data directory
+  is moved in its place, and the part stops when the broker does not say that it writes in memory.
+- `[finding]` The count of answers first left the refusals out, whose name has a space. A run on the real receiver showed it.

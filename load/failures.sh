@@ -9,7 +9,9 @@
 # that is killed comes back after 2 seconds, whatever the second argument.
 #
 # While the database is away (mongo-stop, mongo-freeze), a read of each kind has to be refused with 503 in under 2 s,
-# and every packet of the load has to be accepted.
+# and every packet of the load has to be accepted. With SAVE_DIRECTLY=true there is no queue to hold them: refusals are
+# expected. In both, the receiver has to answer in that time at least 95% of what was due: a generator that falls behind
+# keeps load back for later, when it is accepted.
 #
 # It needs the computer free: a control run comes first, and stops here when it is not. ANYWAY=1 goes on.
 set -eu
@@ -52,6 +54,8 @@ reads_refused() { # both reads get 503, in under 2 s
     echo "$answer" | awk '{exit !($1 == 503 && $2 < 2)}' || return 1
   done
 }
+# Packets the receiver has answered, accepted or not; nothing when it cannot be asked.
+answered() { curl -s -m 10 http://127.0.0.1:8090/metrics | awk '/^receiver_packets_total/ {n += $NF} END {if (NR) printf "%.0f", n}'; }
 report=$(mktemp)
 trap 'rm -f "$report"' EXIT
 failed=
@@ -102,11 +106,16 @@ for scenario in "$@"; do
   gone=$(now)
   echo "$gone $part goes away"
   compose $take $part
+  before=$(answered) || before=
+  since=$(date +%s.%N)
   case $scenario in
   mongo-*) sleep 3 && { reads_refused || { echo "FAILED    a read with the database away" && failed="$failed $scenario"; }; } && sleep $((for > 3 ? for - 3 : 0)) ;;
   *) sleep "$for" ;;
   esac
   memory=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(compose ps -q) | awk '{sub(/-1$/, "", $1); sub(/^.*-/, "", $1); printf "%s %s  ", $1, $2}')
+  after_it=$(answered) || after_it=
+  during=$(awk -v a="$before" -v b="$after_it" -v s="$since" -v t="$(date +%s.%N)" -v r="$rate" \
+    'BEGIN {if (a != "" && b != "") printf "%.0f %.0f", b - a, r * (t - s)}')
   compose $bring $part
   ready $part || failed="$failed $scenario"
   back=$(now)
@@ -115,7 +124,14 @@ for scenario in "$@"; do
   cat "$report"
   echo "memory    $memory(at the end of the absence)"
   case $scenario in
-  mongo-*) grep -qE '^answers +map\[202:[0-9]+\]' "$report" || { echo "FAILED    a packet was not accepted with the database away" && failed="$failed $scenario"; } ;;
+  mongo-*)
+    [ "${SAVE_DIRECTLY:-}" = true ] || grep -qE '^answers +map\[202:[0-9]+\]' "$report" || { echo "FAILED    a packet was not accepted with the database away" && failed="$failed $scenario"; }
+    echo "absence   ${during% *} packets answered while the database was away, of ${during#* } due"
+    if [ -z "$during" ] || [ "${during% *}" -lt $((${during#* } * 95 / 100)) ]; then
+      echo "NOT VALID the generator fell behind its rate with the database away"
+      failed="$failed $scenario"
+    fi
+    ;;
   esac
   if ! passed "$report"; then
     echo "FAILED    something confirmed is missing or was set aside, or the check did not finish"

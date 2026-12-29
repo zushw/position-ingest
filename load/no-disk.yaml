@@ -1,0 +1,14 @@
+# The broker with what it keeps in memory, to see whether the disk is what limits the entry (load/measure.sh,
+# ceiling-disk-N). It starts empty and what it holds ends with it: its data directory is moved away from the volume,
+# which stays as it is. The log does not move by itself: the rest of the data says what is in it. And a memory mount in
+# the place of the volume is not given: Compose keeps the volume the image declares when it makes the container again.
+services:
+  rabbitmq:
+    mem_limit: 1536m # what is kept in memory counts here too
+    environment:
+      RABBITMQ_MNESIA_BASE: /var/lib/rabbitmq-memory
+    volumes:
+      - type: tmpfs
+        target: /var/lib/rabbitmq-memory
+        tmpfs:
+          size: 3g # above disk_free_limit in deploy/rabbitmq.conf, or the broker blocks who publishes

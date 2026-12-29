@@ -49,6 +49,7 @@ services:
     environment:
       <<: *env
       SAVE_DIRECTLY: ${SAVE_DIRECTLY:-false} # without the queue, only to be measured
+      PUBLISH_CHANNELS: ${PUBLISH_CHANNELS:-8}
     ports: ["127.0.0.1:8090:8080"]
 
   processor:
