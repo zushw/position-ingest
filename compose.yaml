@@ -2,6 +2,12 @@
 # The credentials are for this machine only: every port is bound to the loopback address.
 name: position-ingest
 
+# Where the services are, for both of them.
+x-env: &env
+  AMQP_URL: amqp://app:app@rabbitmq:5672/
+  MONGO_URI: mongodb://mongo:27017
+  GOMEMLIMIT: 200MiB
+
 services:
   rabbitmq:
     image: rabbitmq:4.4.2-management-alpine
@@ -40,10 +46,9 @@ services:
     command: receiver
     mem_limit: 256m
     restart: on-failure
-    environment: &env
-      AMQP_URL: amqp://app:app@rabbitmq:5672/
-      MONGO_URI: mongodb://mongo:27017
-      GOMEMLIMIT: 200MiB
+    environment:
+      <<: *env
+      SAVE_DIRECTLY: ${SAVE_DIRECTLY:-false} # without the queue, only to be measured
     ports: ["127.0.0.1:8090:8080"]
 
   processor:

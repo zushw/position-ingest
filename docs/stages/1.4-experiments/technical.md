@@ -15,8 +15,8 @@ because the comparison would otherwise show a defect of the configuration as if 
 | # | Task | Status | Commit |
 |---|---|---|---|
 | 1 | The state of the work is right, and this plan is in the repository | done | the one that adds this file |
-| 2 | The limit of the broker's log has effect, and a refusal in a minute without the database is a failure | done | the one of this line |
-| 3 | The receiver can save directly, only to be measured | pending | — |
+| 2 | The limit of the broker's log has effect, and a refusal in a minute without the database is a failure | done | `53c9281` |
+| 3 | The receiver can save directly, only to be measured | done | the one of this line |
 | 4 | One command for each measurement | pending | — |
 | 5 | The measurements | pending | — |
 | 6 | Audit | pending | — |
@@ -180,3 +180,19 @@ broker), and with the new line before the broker was started again (67,108,864 i
 the broker says 67,108,864, and a short run passed: 1,000 a second, the database away for 5 s, nothing refused, none missing. The
 minute at 10,000 a second was not run: the computer was busy with a language model. `load/measure.sh` was seen letting refusals
 pass before the change and failing on them after it, with a stand-in for Docker.
+
+**Task 3.** Four tests of the direct way were seen failing before the code, with `503` in place of `202`. The one of the option
+being off passed then, since it describes what there was, and was seen failing with the option on by default. Broken one line at
+a time in a copy, the code made these fail: the answer before the save, nothing refused at the door, a reply that someone has to
+wait for, and never taking packets again. Dropping the check of the group broke no test: none had more packets than groups being
+saved, which is the case under load. A test with that case was added, and seen failing. Full suite and the gate by name passed.
+
+- `[deviation]` Nothing moved out of the processor: it is a program, so `cmd/receiver/direct.go` uses the same packages (the
+  grouping and the store) and writes the three numbers again, 4 groups, 500 packets and 50 ms.
+- `[deviation]` A save is given 4.5 s, not 5: it ends before the time of the request, so the devices of a group that failed are
+  answered by it, and those who come next are already refused.
+- `[deviation]` In `compose.yaml` the addresses both programs use moved to the top, so that `SAVE_DIRECTLY` reaches the receiver only.
+- `[finding]` About 100 lines of production code, above the 70 aimed at: waiting for its own group, and trying again after a
+  failure, are most of them.
+- `[finding]` With the database away, the first packets still wait up to 4.5 s, until the first save fails. The generator holds
+  load back in that time, which task 5 has to take into account.

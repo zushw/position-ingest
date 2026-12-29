@@ -1,6 +1,9 @@
 // Command receiver takes packets over HTTP and puts them in the queue. It says 202 only after the
 // broker has confirmed that it holds the packet. It also answers the reads, straight from the database, without
 // which packets are received all the same.
+//
+// With SAVE_DIRECTLY, which is there only to be measured, there is no queue: it says 202 after the database has the
+// packet.
 package main
 
 import (
@@ -63,7 +66,8 @@ func run(ctx context.Context) error {
 		return err
 	}
 	// Connect and not Open: creating the history is the processor's, and starting must not wait for the database.
-	db, err := store.Connect(mongoURI, config.String("MONGO_DATABASE", "positions"))
+	database := config.String("MONGO_DATABASE", "positions")
+	db, err := store.Connect(mongoURI, database)
 	if err != nil {
 		return err
 	}
@@ -73,20 +77,31 @@ func run(ctx context.Context) error {
 		return err
 	}
 	log.Printf("receiving on %s", listener.Addr())
+	if config.Bool("SAVE_DIRECTLY", false) {
+		log.Print("saving directly, without the queue")
+		d := newDirect()
+		return serveThrough(ctx, listener, d, func(ctx context.Context) { d.keep(ctx, mongoURI, database) }, db)
+	}
 	return serve(ctx, listener, url, queue.Positions, channels, db)
 }
 
 func serve(ctx context.Context, listener net.Listener, url string, q queue.Queue, channels int, db history) error {
-	// The broker outlives the signal to stop: requests already here still wait for its answer.
-	brokerCtx, letGo := context.WithCancel(context.WithoutCancel(ctx))
+	broker := &link{}
+	return serveThrough(ctx, listener, broker, func(ctx context.Context) { broker.keep(ctx, url, q, channels) }, db)
+}
+
+// serveThrough answers on listener and hands the packets to pub, which keep holds ready.
+func serveThrough(ctx context.Context, listener net.Listener, pub publisher, keep func(context.Context), db history) error {
+	// keep outlives the signal to stop: requests already here still wait for their answer.
+	keepCtx, letGo := context.WithCancel(context.WithoutCancel(ctx))
 	defer letGo()
-	broker, gone := &link{}, make(chan struct{})
+	gone := make(chan struct{})
 	go func() {
-		broker.keep(brokerCtx, url, q, channels)
+		keep(keepCtx)
 		close(gone)
 	}()
 
-	srv := &http.Server{Handler: routes(broker, db), ReadTimeout: readTimeout, IdleTimeout: idleTimeout}
+	srv := &http.Server{Handler: routes(pub, db), ReadTimeout: readTimeout, IdleTimeout: idleTimeout}
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(listener) }()
