@@ -4,8 +4,9 @@
 
 ## In flight
 
-Stage 1.4, on `feat/stage-1-4-experiments`, not sent: the system with and without the queue, what limits the entry, and the memory of
-the broker. Plan and progress: `../stages/1.4-experiments/technical.md`. Stages 1.1, 1.2 and 1.3 are done and in `develop`.
+Stage 1.4 is done on `feat/stage-1-4-experiments`, and not sent: it waits for the owner's approval. The queue stays, the processor is what
+limits the entry, and a minute without the database refuses nothing. Stages 1.1, 1.2 and 1.3 are in `develop`. Next is Stage 1.5,
+one improvement found with `pprof` and the final README; it has no plan yet.
 
 ## Deploy obligations
 
@@ -13,6 +14,7 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
+- Sending `feat/stage-1-4-experiments` to GitHub.
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 
 ## Uncorrected findings
@@ -24,8 +26,10 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
   writing it: that alone, repeated three times, gave from 4,264 to 5,962, and from 8,668 to 9,902 some 20 s later. The slow run
   came after 50 minutes of writing without a rest. That a disk 90% full gets slower then is likely, and was not tested.
   The history as it is kept since Stage 1.3 hardly reads the disk to save.
-- **The memory limit of the broker acts before the limit of the queue.** Both refuse with `503` and lose nothing.
-  At 10,000 positions a second, a minute without the database reaches it for 3 to 5 s. Stage 1.4.
+- **After a minute without the database the answers can be very late**, up to 42 s in one run of three, when the disk takes 20 ms or more
+  to confirm in place of 1. That a slow disk does it was shown by holding it slow on purpose; why it gets slow by itself for a
+  minute was not found, nor whether the limit of 64 MiB makes it more frequent: 4 runs of 7 with it, 1 of 6 with the old one, too few
+  to tell (`../load/queue.md`). The disk is 89% full, which was already a suspect above.
 - **The computer stood still for some five seconds at 20:09 of 2026-12-23, and what caused it is not known.** It was outside
   this system, and gave 2,048 refusals in one run. Ruled out: a jump of the clock, and another load. The runs now record
   such pauses.

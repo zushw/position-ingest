@@ -1,6 +1,6 @@
 ---
 status: open
-updated_at: 2026-12-23
+updated_at: 2026-12-29
 bounded_context: ingest
 ---
 
@@ -16,7 +16,7 @@ machine, what stops it, and what happens when a part fails.
 | **1.1** | walking-skeleton | M | ✅ done on 2026-12-23 | a position crosses every part, and a first measurement confirms the target |
 | **1.2** | failures | M | ✅ done on 2026-12-23 | a part that stops loses nothing that was confirmed, and each case has a test |
 | **1.3** | measurement | M | ✅ done on 2026-12-24 | a position can be read back, and the target is held for ten minutes with a full database, in charts anyone can reproduce |
-| **1.4** | experiments | M | pending | the queue is compared with writing directly, and the first part to give way is known |
+| **1.4** | experiments | M | ✅ done on 2026-12-29 | the queue is compared with writing directly, and the first part to give way is known |
 | **1.5** | tuning | M | pending | one improvement found with `pprof`, before and after, and the final README |
 
 Stage 1.1 was built before the harness was installed: it has no plan, and its review was made afterwards. The review
@@ -41,5 +41,7 @@ None.
 - **The queue's arguments cannot be changed after it exists.** A new limit means deleting the queue first.
 - **The numbers of Stage 1.1 were taken with heavy health checks running**, since replaced, and with an almost empty
   database. They are to be taken again.
+- **The disk of this computer gets slow for a minute, some of the times, and the answers wait for it.** Each run of `load/measure.sh` with or
+  without the queue says how long the disk took to confirm. Compare that before comparing two versions.
 - **The computer is shared, and it shows**: the same load once delivered a fifth of the usual. No number without a control
   run just before.

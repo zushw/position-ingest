@@ -1,6 +1,6 @@
 ---
 status: draft
-updated_at: 2026-12-24
+updated_at: 2026-12-29
 ---
 
 # Overview — what this system is today
@@ -26,7 +26,7 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 
 | Part | What it does |
 |---|---|
-| `cmd/receiver` | validates a packet, publishes it, answers `202` after the broker confirms; answers where a vehicle is and was |
+| `cmd/receiver` | validates a packet, publishes it, answers `202` after the broker confirms; answers where a vehicle is and was. With `SAVE_DIRECTLY=true` it saves by itself, without the queue, only to be measured |
 | `cmd/processor` | reads from the queue with several workers, saves in batches, then acknowledges |
 | `cmd/loadgen` | sends at a fixed rate, measures, and checks the database against what was confirmed |
 | `internal/position` | the packet and the rules it must follow |
@@ -34,11 +34,11 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 | `internal/queue`, `internal/store` | the only places that know RabbitMQ and MongoDB |
 | `internal/retry`, `internal/stop` | insisting without hammering, and ending on time |
 | `load/failures.sh` | takes each part away under load and says whether anything was lost |
-| `load/fill`, `load/measure.sh` | give each vehicle a past, and measure the target with it |
+| `load/fill`, `load/measure.sh` | give each vehicle a past, and measure with it: the target, the system without the queue, and the highest rate |
 
 ## 4. What it is not, yet
 
-- Nobody has compared it with the same system without the queue, nor looked for what limits the entry: Stage 1.4.
+- The four cores are what limits it, at some 19,000 positions a second ([`queue.md`](load/queue.md)). Nothing was done yet to use less of them: Stage 1.5.
 - Nothing was measured for longer than ten minutes.
 
 Out of scope for good: maps, screens, login, routing, cloud, Kubernetes, several copies of the broker or the

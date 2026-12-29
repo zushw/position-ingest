@@ -19,12 +19,12 @@ because the comparison would otherwise show a defect of the configuration as if 
 | 3 | The receiver can save directly, only to be measured | done | `15e29b1` |
 | 4 | One command for each measurement | done | `d589b34` |
 | 5 | The measurements | done | the one that adds `docs/load/queue.md` |
-| 6 | Audit | pending | — |
-| 7 | Documentation closing | pending | — |
+| 6 | Audit | done | `484597b`, and the one that corrects `docs/load/queue.md` |
+| 7 | Documentation closing | done | the last one of the branch |
 
 **Decisions closed after approval:** approved on 2026-12-29.
-**`[deviation]` / `[finding]` accumulated:** —
-**Waiting on the human:** —
+**`[deviation]` / `[finding]` accumulated:** in *Post-execution*, by task.
+**Waiting on the human:** the push; and one line in the skill `stage-plan`, for lesson L13.
 
 ## Problem
 
@@ -104,17 +104,17 @@ It does not change in this Stage, and nothing in it is there twice.
 
 ## Acceptance criteria
 
-- [ ] The running broker says 64 MiB when asked, and `load/failures.sh` stops when it says another value than the file — task 2
-- [ ] A minute without the database at 10,000 a second, three times: no packet refused, none confirmed missing — tasks 2, 5
-- [ ] With and without the queue, in turns, three runs of each, with the same load and a full database: positions a second, answer to
+- [x] The running broker says 64 MiB when asked, and `load/failures.sh` stops when it says another value than the file — task 2
+- [x] A minute without the database at 10,000 a second, three times: no packet refused, none confirmed missing — tasks 2, 5
+- [x] With and without the queue, in turns, three runs of each, with the same load and a full database: positions a second, answer to
       the device (half and 99% under), processor used, highest rate, and a minute without the database — tasks 3, 4, 5
-- [ ] Without the queue, `202` comes only after the database confirmed, and with the database away the answer is `503` in under 5 s —
+- [x] Without the queue, `202` comes only after the database confirmed, and with the database away the answer is `503` in under 5 s —
       task 3
-- [ ] With `SAVE_DIRECTLY` off, which is the default, the receiver does what it did — task 3
-- [ ] The part that limits the entry is named with the number that shows it, or it is written that it was not found — task 5
-- [ ] The price of the queue is written: rate, answer and processor, with and without it — task 5
-- [ ] A difference smaller than the one between runs of the same case is called a tie — task 5
-- [ ] ADR 1.1.0002 no longer has "no queue" open — task 7
+- [x] With `SAVE_DIRECTLY` off, which is the default, the receiver does what it did — task 3
+- [x] The part that limits the entry is named with the number that shows it, or it is written that it was not found — task 5
+- [x] The price of the queue is written: rate, answer and processor, with and without it — task 5
+- [x] A difference smaller than the one between runs of the same case is called a tie — task 5
+- [x] ADR 1.1.0002 no longer has "no queue" open — task 7
 
 ## Audit pre-flight
 
@@ -214,7 +214,7 @@ back; the guard of the queue stopping with a message waiting; a fall being throw
 - `[finding]` The count of answers first left the refusals out, whose name has a space. A run on the real receiver showed it.
 
 **The scripts, corrected before the long runs.** A review found these. Each was seen with stand-ins for Docker and curl, failing
-on the scripts of `d589b34` and right after the change. The containers were not run again: that is still to be done.
+on the scripts of `d589b34` and right after the change. The containers were run again at the start of task 5.
 
 - `[finding]` Refused packets passed in `target`, `queue`, `direct` and `batches`. Now only `direct-fall`, `ceiling` and batches of 1
   may have them.

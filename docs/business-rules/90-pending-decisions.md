@@ -13,5 +13,5 @@ None open.
 
 ## 3. Still to research
 
-- What limits the entry into the queue. The processor was not the bottleneck in Stage 1.1; the broker, the disk
-  and the receiver were not told apart. Stage 1.4 answers it.
+- Why the disk of the computer used for measuring takes, for a minute or so and some of the times, 20 times longer to confirm a write.
+  It makes the answers late after an absence of the database. What was ruled out is in [`queue.md`](../load/queue.md).

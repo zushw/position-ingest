@@ -10,6 +10,8 @@ superseded_by:
 
 # 1.1.0002 — One bounded quorum queue in RabbitMQ, not Kafka
 
+> **Erratum, 2026-12-29 (Stage 1.4).** "No queue", left open below, is refused: ADR 1.4.0001, the queue stays for about one core.
+>
 > **Erratum, 2026-12-23 (Stage 1.2).** The queue is also limited to 1 GB: a message has up to 100 positions, and a million
 > of the largest would take almost 8 GB. The refusal now has a test. How good positions are kept
 > away from the limit of 20 deliveries is in ADR 1.2.0002, the processor holds messages only while the database works.

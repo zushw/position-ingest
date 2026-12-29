@@ -1,6 +1,6 @@
 ---
 status: active
-updated_at: 2026-12-23
+updated_at: 2026-12-29
 ---
 
 # Architecture decisions — index
@@ -25,3 +25,4 @@ top. Template: `templates/adr.md`.
 | [1.2.0002](1_2_0002-hold-messages-only-while-the-database-works.md) | The processor holds messages only while the database works | 1.2 | ingest |
 | [1.2.0003](1_2_0003-ask-mongodb-only-for-the-disk.md) | MongoDB is asked for the disk, and not for a number of servers | 1.2 | ingest |
 | [1.3.0001](1_3_0001-the-history-is-kept-in-the-order-of-minute-vehicle-moment.md) | A position is identified by minute, vehicle and moment inside the minute, and there is no other index | 1.3 | ingest |
+| [1.4.0001](1_4_0001-the-queue-stays-for-one-core.md) | The queue stays: it takes what the database cannot, for about one core | 1.4 | ingest |

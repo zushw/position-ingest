@@ -5,7 +5,7 @@ saves them in batches, without falling behind and without losing what it has con
 
 **Go · RabbitMQ · MongoDB**
 
-Work in progress: stage 3 of 5. The plan, in Portuguese, is in [PROJETO.md](PROJETO.md).
+Work in progress: stage 4 of 5. The plan, in Portuguese, is in [PROJETO.md](PROJETO.md).
 
 ```
 load generator ──HTTP──► receiver ──► RabbitMQ ──► processor ──► MongoDB
@@ -24,6 +24,10 @@ million were accepted and none is missing. 99% were on the disk within 0.65 s of
 The conditions, the charts and what this does not show are in [`docs/load/results.md`](docs/load/results.md).
 
 A device that sends hours late is saved right, but slower: that part of the history is no longer in memory.
+
+**With and without the queue**, three runs of each: the queue costs about one core at that rate, and takes everything while the database
+is away for a minute. Without it, everything is refused for as long. What limits the rate is the processor: some 19,000 a second with the
+four cores in use. The numbers, and answers that took up to 42 s after that minute, are in [`docs/load/queue.md`](docs/load/queue.md).
 
 ## Run it
 
@@ -55,7 +59,8 @@ docker compose run --rm fill
 sh load/measure.sh
 ```
 
-The first gives each vehicle a past, 50 million positions in all. The second takes about an hour and needs the computer free.
+The first gives each vehicle a past, 50 million positions in all. The second takes about an hour and needs the computer free. The
+comparison without the queue and the highest rate are asked for by name: `sh load/measure.sh queue-1 direct-1`.
 
 ## Take a part away
 
