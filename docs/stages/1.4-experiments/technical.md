@@ -17,7 +17,7 @@ because the comparison would otherwise show a defect of the configuration as if 
 | 1 | The state of the work is right, and this plan is in the repository | done | the one that adds this file |
 | 2 | The limit of the broker's log has effect, and a refusal in a minute without the database is a failure | done | `53c9281` |
 | 3 | The receiver can save directly, only to be measured | done | `15e29b1` |
-| 4 | One command for each measurement | done | the one of this line |
+| 4 | One command for each measurement | done | `d589b34` |
 | 5 | The measurements | pending | — |
 | 6 | Audit | pending | — |
 | 7 | Documentation closing | pending | — |
@@ -212,3 +212,19 @@ back; the guard of the queue stopping with a message waiting; a fall being throw
   makes the container again. The first short run of `ceiling-disk` measured the usual broker and said nothing. The data directory
   is moved in its place, and the part stops when the broker does not say that it writes in memory.
 - `[finding]` The count of answers first left the refusals out, whose name has a space. A run on the real receiver showed it.
+
+**The scripts, corrected before the long runs.** A review found these. Each was seen with stand-ins for Docker and curl, failing
+on the scripts of `d589b34` and right after the change. The containers were not run again: that is still to be done.
+
+- `[finding]` Refused packets passed in `target`, `queue`, `direct` and `batches`. Now only `direct-fall`, `ceiling` and batches of 1
+  may have them.
+- `[finding]` A processor reading that failed was added as if complete, or as 0.00. Now there is no total, and the part fails.
+- `[finding]` The cases did not start alike. Each `queue`, `direct` and `ceiling` now has its containers made again, one control in
+  its own configuration, which is the warm-up, and 20 s of pause. With 3 cores a low control only says so.
+- `[finding]` No result said which database was measured. Each begins with the project and the positions stored.
+- `[finding]` An interrupted fall left the database stopped, and batches left their size. Both are put back.
+- `[finding]` A failed `docker compose up` ended the script without a word.
+- `[finding]` The 95% of a fall counted from after the database had stopped. It counts from before.
+- `[finding]` Only the falls read the limit of the broker's log back. `load/measure.sh` does too, by the same lines, in
+  `load/common.sh`.
+

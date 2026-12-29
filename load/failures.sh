@@ -18,6 +18,7 @@ set -eu
 # Git Bash on Windows rewrites what looks like a path, and /dev/tcp is not one of its own.
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
+. load/common.sh
 
 rate=${1:-5000}
 away=${2:-60}
@@ -29,7 +30,7 @@ now() { compose exec -T mongo date +%T.%1N || compose exec -T rabbitmq date +%T;
 # What docker says of its own work is dropped, and what the generator says is kept.
 # Three minutes more than the load lasts is time enough to catch up; after that something is stuck.
 load() {
-  timeout $(($1 + 180)) docker compose run --rm loadgen -rate "$rate" -duration "$1s" 2>&1 | grep -vE '^ *Container ' \
+  timeout $(($1 + 180)) docker compose run --rm --name $loader loadgen -rate "$rate" -duration "$1s" 2>&1 | grep -vE '^ *Container ' \
     || echo "FAILED    the load did not finish in $(($1 + 180)) s"
 }
 passed() { grep -q 'missing in the database: 0$' "$1" && grep -q '^set aside 0 ' "$1" && ! grep -q '^NOT VALID' "$1"; }
@@ -57,25 +58,23 @@ reads_refused() { # both reads get 503, in under 2 s
 # Packets the receiver has answered, accepted or not; nothing when it cannot be asked.
 answered() { curl -s -m 10 http://127.0.0.1:8090/metrics | awk '/^receiver_packets_total/ {n += $NF} END {if (NR) printf "%.0f", n}'; }
 report=$(mktemp)
-trap 'rm -f "$report"' EXIT
+loader=loadgen-$$
+away_now= # what brings back the part that is away
+# Also after a failure or an interruption: the part comes back and the load ends.
+trap 'docker rm -f $loader >/dev/null 2>&1 || true; [ -z "$away_now" ] || compose $away_now || true; rm -f "$report"' EXIT
+trap 'exit 130' INT TERM
 failed=
 
 echo "$rate positions a second, one per packet"
-compose up -d --build --wait >/dev/null
+up --build
 # Until a position goes all the way: the control must not measure the start.
 for _ in $(seq 60); do
   docker compose run --rm loadgen -rate 10 -duration 1s -vehicles 100 >"$report" 2>&1 && break
   sleep 1
 done
 
-# A name the broker does not read is accepted without an error, so the value in use is asked back.
-wanted=$(awk -F' *= *' '/^[^#]*wal_max_size_bytes *=/ {print $2}' deploy/rabbitmq.conf)
-used=$(compose exec -T rabbitmq rabbitmqctl eval 'maps:get(wal_max_size_bytes, ra_system:fetch(quorum_queues)).' | tr -d '\r')
-echo "limit of the broker's log: ${wanted:-none} bytes in deploy/rabbitmq.conf, ${used:-unknown} in the running broker"
-if [ -z "$wanted" ] || [ "$used" != "$wanted" ]; then
-  echo "FAILED    the broker does not use the limit of the file: check the name of the line, then docker compose restart rabbitmq"
-  exit 1
-fi
+which_database
+broker_limit || exit 1
 
 echo
 echo "== control: nothing goes away"
@@ -105,9 +104,10 @@ for scenario in "$@"; do
   sleep 10
   gone=$(now)
   echo "$gone $part goes away"
-  compose $take $part
   before=$(answered) || before=
   since=$(date +%s.%N)
+  away_now="$bring $part"
+  compose $take $part
   case $scenario in
   mongo-*) sleep 3 && { reads_refused || { echo "FAILED    a read with the database away" && failed="$failed $scenario"; }; } && sleep $((for > 3 ? for - 3 : 0)) ;;
   *) sleep "$for" ;;
@@ -117,6 +117,7 @@ for scenario in "$@"; do
   during=$(awk -v a="$before" -v b="$after_it" -v s="$since" -v t="$(date +%s.%N)" -v r="$rate" \
     'BEGIN {if (a != "" && b != "") printf "%.0f %.0f", b - a, r * (t - s)}')
   compose $bring $part
+  away_now=
   ready $part || failed="$failed $scenario"
   back=$(now)
   echo "$back $part takes connections again; the load goes on"
