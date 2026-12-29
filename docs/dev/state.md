@@ -1,11 +1,11 @@
-# State — updated on 2026-12-24
+# State — updated on 2026-12-29
 
 > **Rule of this file: state is REPLACED, never appended.** What happened lives in the `git log`.
 
 ## In flight
 
-Nothing. Stages 1.1, 1.2 and 1.3 are done and in `develop`. Next is Stage 1.4: the system with and without the queue, what limits the
-entry, and the memory of the broker.
+Stage 1.4, on `feat/stage-1-4-experiments`, not sent: the system with and without the queue, what limits the entry, and the memory of
+the broker. Plan and progress: `../stages/1.4-experiments/technical.md`. Stages 1.1, 1.2 and 1.3 are done and in `develop`.
 
 ## Deploy obligations
 
@@ -13,7 +13,6 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- Whether the old measurement database, about 35 million simulated positions, is deleted. Nothing uses it any more.
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 
 ## Uncorrected findings

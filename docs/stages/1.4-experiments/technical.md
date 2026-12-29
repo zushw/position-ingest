@@ -1,0 +1,177 @@
+# Stage 1.4 — what the queue is worth, what limits the entry, and a broker that does not refuse     ·  Tier: M
+
+## Why
+
+The project puts a queue between the vehicles and the database, and nobody has measured what it is worth: ADR 1.1.0002 (one
+bounded queue in RabbitMQ) left "no queue" open until this Stage. The highest rate is near 14,000 packets a second, and what
+stops it there is not known. And with the database away for a minute at the rate of the target, the broker refuses packets for
+some seconds, when the proposal asks for none.
+
+The third one has its cause: a line of our configuration has no effect in this version of RabbitMQ. It is corrected first,
+because the comparison would otherwise show a defect of the configuration as if it were of the queue.
+
+## State
+
+| # | Task | Status | Commit |
+|---|---|---|---|
+| 1 | The state of the work is right, and this plan is in the repository | done | the one that adds this file |
+| 2 | The limit of the broker's log has effect, and a refusal in a minute without the database is a failure | pending | — |
+| 3 | The receiver can save directly, only to be measured | pending | — |
+| 4 | One command for each measurement | pending | — |
+| 5 | The measurements | pending | — |
+| 6 | Audit | pending | — |
+| 7 | Documentation closing | pending | — |
+
+**Decisions closed after approval:** approved on 2026-12-29.
+**`[deviation]` / `[finding]` accumulated:** —
+**Waiting on the human:** —
+
+## Problem
+
+**The memory of the broker.** `deploy/rabbitmq.conf` sets `raft.wal_max_size_bytes` to 128 MiB, the part of the log of the queue
+that also stays in memory. In RabbitMQ 4.4.2 the quorum queues read only `quorum_queue.wal_max_size_bytes`
+([`rabbit_ra_systems.erl`, `get_config`](https://github.com/rabbitmq/rabbitmq-server/blob/v4.4.2/deps/rabbit/src/rabbit_ra_systems.erl)).
+Asked while running, the broker said 536,870,912 bytes and 500,000 entries: the default. Nothing had read the value back.
+The old name worked until 4.2, where the quorum queues took
+[the general value](https://github.com/rabbitmq/rabbitmq-server/blob/v4.2.0/deps/rabbit/src/rabbit_ra_systems.erl); since
+[4.3](https://github.com/rabbitmq/rabbitmq-server/blob/v4.3.0/deps/rabbit/src/rabbit_ra_systems.erl) they have one of their own, and
+the general one is still accepted, without an error and without effect on them. The
+[page on quorum queues](https://www.rabbitmq.com/docs/quorum-queues) still gives the old name in its example.
+
+**What was tried before proposing**, on 2026-12-25, commit `997b1c7`, the database with some 78 million positions, nothing else heavy
+running. `load/failures.sh 10000 60 mongo-stop`, one run of each, the memory of the broker read every 2 s:
+
+| Limit of the log | Most memory of the broker | Of it, the log | Refused, of 2,050,000 |
+|---|---|---|---|
+| 512 MiB, what runs today | 953 MiB | 569 MiB | 60,083 |
+| 128 MiB, what was meant | 774 MiB | 393 MiB | 0 |
+| **64 MiB** | **529 MiB** | 184 MiB | 0 |
+
+**The reckoning.** The log took at most 393 MiB with a limit of 128, and 184 with 64: three times the limit, which is also what the
+documentation asks for. At those moments the other parts took some 340 to 380 MiB more. So 512 would need 1,536 MiB for the log alone, in a container of
+1,024; 128 needs some 770, which leaves 80 under the alarm; and 64 some 530, which leaves 320. These runs had 720,000
+messages waiting at most. With the queue full, a million, each message still costs at least 32 bytes, so the room of 128 gets smaller.
+
+The alarm is at 850 MiB. In the first line it went off with 567 of 872 MiB in the log, and went away when the broker emptied the log to
+the disk. The three runs of Stage 1.3 had the same refusals. The log is the sum of the parts `quorum_ets` and `binary` of the
+broker's own account of its memory.
+
+## Locked decisions
+
+- With and without the queue, the same load and a full database; speed, time of the answer, and a minute without the database; three
+  runs of each — the proposal approved by the owner, `PROJETO.md`.
+- `202` means that the position is safe: BR-REC-01 (`202` only after the queue holds the packet). Without the queue it means that the
+  database has it on the disk.
+- 4 cores and 4 GB for Docker — `CLAUDE.md` §2.
+- **Proposed here (1):** the log of the broker is limited to 64 MiB, by the name that has effect. It is one line.
+- **Proposed here (2):** the version without the queue is the same receiver with `SAVE_DIRECTLY=true`, off by default. It groups the packets of
+  all the devices as the processor does (up to 500, or 50 ms, 4 at a time), saves them with the same code, and answers `202` when the
+  group is on the disk. When a save fails it refuses at once until the database answers, as it does today without the broker.
+- **Proposed here (3):** the time of the processor is looked at first, because a reckoning points at it: at 10,000 a second the five programs,
+  the generator among them, use some 3.3 of the 4 cores (`docs/load/results.md`), and at 14,000 the same cost for each packet would ask
+  for 4.6. The disk and the talk with the broker are only tested if cores are left over at the highest rate.
+- **What the comparison answers, and what it cannot.** That the version without the queue refuses in the minute without the database is
+  known before measuring: it has nowhere to keep the packets. With the goal of refusing nothing, approved in `PROJETO.md`, some
+  queue is needed, and the comparison does not judge that. It gives the price: how much of the rate, of the time of the answer and of
+  the processor the queue takes on a normal day. If only the version without it holds the target, or if the queue refuses in that
+  minute after task 2, the goal and the queue go back to the owner.
+
+## The proposal, attacked
+
+| Option | Cost at the real volume | Each part: what breaks without it, and what it repeats | What argues against it |
+|---|---|---|---|
+| **(1) the log limited to 64 MiB** | 3 × 64 MiB, and some 340 of the rest: 320 under the alarm. The log is emptied to the disk every 16 s and not every 60 s (seen in the runs). Whether that writes more in a normal minute was not measured: task 5 has the rate and the answer with it | the new name: without it nothing changes, as shown. The old line leaves, since it only repeats a wish | RabbitMQ says that these options are for advanced use, though its own page on quorum queues gives 64 MB as the example. One run only: task 5 repeats it three times, and the control of 10 s showed no slower answer |
+| (1) the log limited to 128 MiB | the same, every 33 s | the same | it passed 76 MiB under the alarm, with 720,000 messages: little room for a full queue. It also caught up later, in one run, which proves nothing |
+| **(2) the same receiver, saving directly** | 10,000 packets a second in 20 to 80 groups, the same work for the database as today | the grouping: without it each packet is a write of its own. The refusal at once: without it each connection waits 5 s, the generator holds the load back, and it would play the part of the queue | the receiver carries a way of working that is only for measuring, some 70 lines. The other way, a branch apart, leaves numbers that nobody can repeat |
+| **(3) the processor first, the other parts only if cores are left over** | 3 cases of 15 s, three times; up to 3 more if they do not settle it | each case answers for one part, in the table under *Tasks* | everything shares 4 cores, so taking a part away also gives its processor to the others. The case with 3 cores tells the two apart |
+
+Ruled out:
+- More memory for the broker, or an alarm nearer to its 1 GiB: the log would take it, since its real limit is 512 MiB.
+- Each packet saved alone, without the queue: 4 workers saved some 280 a second that way in Stage 1.3. It would be a weak opponent, chosen to lose.
+- Answering `202` before saving, without the queue: a receiver that dies loses what it confirmed.
+- Kafka in place of RabbitMQ: refused in ADR 1.1.0002, and nothing here changes its reasons.
+
+One real record, to look for repetition: the message in the queue is
+`{"vehicle_id":"v000123","positions":[{"recorded_at":"2026-12-25T05:36:10.25Z","lat":-23.5,"lon":-46.6}],"received_at":"2026-12-25T05:36:10.31Z"}`.
+It does not change in this Stage, and nothing in it is there twice.
+
+## Out of scope (explicit)
+
+- Ways to keep the history: done in Stage 1.3.
+- Making the entry faster, whatever limits it: Stage 1.5.
+- Devices that send again what was refused. The generator does not, in both versions; the count of refusals is the result.
+- The last position at the edge of 50 ms: Stage 1.5.
+
+## Acceptance criteria
+
+- [ ] The running broker says 64 MiB when asked, and `load/failures.sh` stops when it says another value than the file — task 2
+- [ ] A minute without the database at 10,000 a second, three times: no packet refused, none confirmed missing — tasks 2, 5
+- [ ] With and without the queue, in turns, three runs of each, with the same load and a full database: positions a second, answer to
+      the device (half and 99% under), processor used, highest rate, and a minute without the database — tasks 3, 4, 5
+- [ ] Without the queue, `202` comes only after the database confirmed, and with the database away the answer is `503` in under 5 s —
+      task 3
+- [ ] With `SAVE_DIRECTLY` off, which is the default, the receiver does what it did — task 3
+- [ ] The part that limits the entry is named with the number that shows it, or it is written that it was not found — task 5
+- [ ] The price of the queue is written: rate, answer and processor, with and without it — task 5
+- [ ] A difference smaller than the one between runs of the same case is called a tie — task 5
+- [ ] ADR 1.1.0002 no longer has "no queue" open — task 7
+
+## Audit pre-flight
+
+| Item | Answer |
+|---|---|
+| Isolation boundary | N/A: one owner of the data |
+| Authorization | no new route; the ports stay on the loopback address |
+| Contract | none changes. `SAVE_DIRECTLY` is a new environment variable, off by default |
+| Persistence | the shape in the database and in the queue does not change. The limit of the log is read when the broker starts; the way back is the previous line |
+| Throttle | without the queue, what waits is at most one group for each worker and the requests under way |
+
+## Tasks
+
+| # | What it does | Files | How to verify |
+|---|---|---|---|
+| 1 | The state no longer lists the old database, deleted on 2026-12-25; this plan enters | `docs/dev/state.md`, this file | `node tools/docs-check.mjs` |
+| 2 | The line with effect, 64 MiB. `load/failures.sh` compares the file with what the broker says, and `load/measure.sh` no longer lets refusals pass | `deploy/rabbitmq.conf`, `load/failures.sh`, `load/measure.sh`, `vault/ingest/ingest.md` | with the old line the script fails; with the new one it passes a minute without the database |
+| 3 | `SAVE_DIRECTLY` in the receiver | `cmd/receiver/direct.go`, its test, `cmd/receiver/main.go`, `compose.yaml` | tests seen failing first: `202` only after saving; database frozen, `503` in under 5 s and at once after that; it takes packets again when the database is back. Full suite |
+| 4 | New parts of `load/measure.sh`: the two versions side by side, the fall without the queue, the highest rate | `load/measure.sh`, `load/no-disk.yaml`, `load/three-cores.yaml` | a short run of each part |
+| 5 | The measurements, three times each | `docs/load/queue.md` | a control before each; the tables come from the files in `results/` |
+| 6 | Audit, with a review by someone who did not write it | — | findings and what became of each |
+| 7 | Documentation closing | below | `node tools/docs-check.mjs` |
+
+The highest rate is what is accepted when 30,000 a second are asked for 15 s, one position per packet:
+
+| Case | When | What it tells |
+|---|---|---|
+| as it is | always | the number to compare with, and how many of the 4 cores are in use |
+| only the generator and the receiver, on the route that does nothing | always | whether the generator is the limit |
+| 3 cores in place of 4 (`load/three-cores.yaml`) | always | whether it is the processor time of all of them together: then it falls by about a quarter |
+| without the queue | always, it is part of the comparison | how much of the rate the queue takes |
+| the database stopped, so that the queue only grows | only if cores are left over | whether the processor and the database hold the entry back |
+| the log of the broker in memory (`load/no-disk.yaml`) | only if cores are left over | whether it is the disk |
+| 32 channels to the broker in place of 8 | only if cores are left over | whether it is the talk between the receiver and the broker |
+
+The processor used by each part is written down in all of them.
+
+Task 5 keeps the computer busy for a little over an hour, in parts that can be stopped. Nothing else heavy can run beside it.
+
+## Docs to touch
+
+- `docs/load/queue.md` (new), and a line in `docs/load/results.md` and `docs/load/failures.md` that the refusals have a cause and a correction
+- an ADR with the answer on the queue, and the erratum of ADR 1.1.0002; `docs/adr/INDEX.md`
+- `docs/business-rules/10-receiving.md`, BR-REC-01 (`202` only after the queue holds the packet) and BR-REC-07 (`503` when it cannot
+  be taken); `docs/business-rules/90-pending-decisions.md` §3 (what limits the entry)
+- `docs/dev/lessons-learned.md`: a value in a configuration file was never read back from the program that uses it
+- `README.md`, `docs/overview.md`, `vault/ingest/ingest.md`, `docs/roadmap/step-1.md`, `docs/dev/state.md`
+
+## Risks and points of attention
+
+- **The 64 MiB are backed by one run.** If any of the three refuses a packet, the Stage stops there and goes back to the cause.
+- **The generator can make the version without the queue look good.** With its 2,048 connections all waiting, it stops sending and sends
+  later. That is why the refusal is at once, and the runs are thrown out when the generator falls behind its rate with the
+  database away.
+- **Asking for far more than it can take may give less than the highest rate.** The case "as it is" is also run at 12,000, 14,000 and 16,000.
+- **The computer goes to sleep by itself**, seen on 2026-12-25. It is kept awake during task 5.
+- **The version without the queue may be faster at the target.** It is likely: it does less work. It is written as it comes out.
+
+## Post-execution
+
