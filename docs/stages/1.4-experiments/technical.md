@@ -236,12 +236,25 @@ falls, and it holds the target, so neither condition for giving the question bac
 
 - `[finding]` The falls with the queue refused nothing and two of the three answered very late, up to 42 s. The scripts do not look at it, and
   the plan had no criterion for it. The measurements stopped there until the reason was looked for: the disk, which at
-  times takes 20 times longer to confirm. The change of 64 MiB is not the reason. Why the disk does it was not found.
+  times takes 20 times longer to confirm. Why the disk does it was not found, nor whether the 64 MiB make it more frequent.
 - `[decision]` Each `queue`, `direct` and `ceiling` now says how long the disk took to confirm (`d035e66`). The rule, set before those runs: above
-  10 ms on average a run is repeated, and both are shown. None was. The falls came before that and do not have it.
+  10 ms on average a run is repeated, and both are shown. One passed it, `ceiling-calibrate-3` with 11.1 ms, and was not repeated: that
+  case saves nothing, and accepted what the other two did. The falls came before that and do not have it.
 - `[decision]` `direct-fall-1` had the tests of another project beside it for 39 s. It was given up before its result was read, and
   `direct-fall-4` took its place.
 - `[finding]` A guess that did not hold: 256 messages at a time are allowed on the way to the queue, 32 for each of 8 channels, and that
   seemed to be what a slow disk multiplies. With 32 channels nothing changed. The channels stay at 8.
-- `[finding]` The first probe of the disk wrote zeros, and Windows hardly wrote them. It was done again with random data.
+- `[finding]` The first two probes of the disk wrote zeros, and part of them did not reach it. It was done again with random data.
 - `[finding]` The plan expected a core less to take about a quarter of the rate. It took 16%.
+- `[finding]` A part interrupted while its containers were being made again did not put them back: it said so, and they were started by hand. Nothing
+  was lost. It happened once, and the script was left as it is.
+
+**Task 6.** The review read what changed since the first one, and the page of the results against the files of the runs. The cells of the
+tables were right. Corrected after it, in the page and in the scripts:
+
+- `[finding]` The page said that the 64 MiB were not the reason for the late answers. The runs do not show that, only that they are not alone.
+- `[finding]` The page did not say what got worse: the answers of that minute were quicker before the change, and one run took in 8,967 a second.
+- `[finding]` A run that did not keep up with its rate passed, and so did one without a reading of the disk. Neither does now.
+- `[finding]` Five stretches with refusals had to be left out of the table of the disk, and only three were.
+- Left as they are: the route that does nothing is not checked by the script, and its three runs were read by hand; the test of the closed
+  connections does not have a save under way when they close, which another test has with a frozen database.
