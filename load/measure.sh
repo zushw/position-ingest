@@ -69,9 +69,7 @@ for part in "$@"; do
     docker compose up -d --wait processor >/dev/null 2>&1
     ;;
   fall-*)
-    # At this rate the broker reaches its memory limit and refuses for some seconds: a result to write down, not a loss.
-    sh load/failures.sh "$rate" 60 mongo-stop >$out/$part.txt || true
-    ! grep '^FAILED  ' $out/$part.txt | grep -qv 'a packet was not accepted' || failed="$failed $part"
+    sh load/failures.sh "$rate" 60 mongo-stop >$out/$part.txt || failed="$failed $part"
     ;;
   *) echo "unknown part: $part" && exit 2 ;;
   esac

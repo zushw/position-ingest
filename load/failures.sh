@@ -64,6 +64,15 @@ for _ in $(seq 60); do
   sleep 1
 done
 
+# A name the broker does not read is accepted without an error, so the value in use is asked back.
+wanted=$(awk -F' *= *' '/^[^#]*wal_max_size_bytes *=/ {print $2}' deploy/rabbitmq.conf)
+used=$(compose exec -T rabbitmq rabbitmqctl eval 'maps:get(wal_max_size_bytes, ra_system:fetch(quorum_queues)).' | tr -d '\r')
+echo "limit of the broker's log: ${wanted:-none} bytes in deploy/rabbitmq.conf, ${used:-unknown} in the running broker"
+if [ -z "$wanted" ] || [ "$used" != "$wanted" ]; then
+  echo "FAILED    the broker does not use the limit of the file: check the name of the line, then docker compose restart rabbitmq"
+  exit 1
+fi
+
 echo
 echo "== control: nothing goes away"
 load 10 >"$report" || true

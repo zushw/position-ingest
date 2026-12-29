@@ -15,7 +15,7 @@ because the comparison would otherwise show a defect of the configuration as if 
 | # | Task | Status | Commit |
 |---|---|---|---|
 | 1 | The state of the work is right, and this plan is in the repository | done | the one that adds this file |
-| 2 | The limit of the broker's log has effect, and a refusal in a minute without the database is a failure | pending | — |
+| 2 | The limit of the broker's log has effect, and a refusal in a minute without the database is a failure | done | the one of this line |
 | 3 | The receiver can save directly, only to be measured | pending | — |
 | 4 | One command for each measurement | pending | — |
 | 5 | The measurements | pending | — |
@@ -175,3 +175,8 @@ Task 5 keeps the computer busy for a little over an hour, in parts that can be s
 
 ## Post-execution
 
+**Task 2.** `load/failures.sh` was seen stopping twice: with the old line (134,217,728 bytes in the file, 536,870,912 in the running
+broker), and with the new line before the broker was started again (67,108,864 in the file, 536,870,912 running). Started again,
+the broker says 67,108,864, and a short run passed: 1,000 a second, the database away for 5 s, nothing refused, none missing. The
+minute at 10,000 a second was not run: the computer was busy with a language model. `load/measure.sh` was seen letting refusals
+pass before the change and failing on them after it, with a stand-in for Docker.

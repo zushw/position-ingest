@@ -42,7 +42,7 @@ The receiver starts and receives without the database; only the reads need it.
 | reads at once, and one read | 32; 1.8 s of the database, 5 s in all; 10,000 positions | `cmd/receiver/read.go` |
 | a stop | 5 s for all that is in hand, 9 s for the whole process | `cmd/processor/main.go`, `internal/stop/stop.go` |
 | memory | broker 1024 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
-| the broker's log in memory, and its alarm | 128 MiB, 850 MiB | `deploy/rabbitmq.conf` |
+| the broker's log in memory, and its alarm | 64 MiB, 850 MiB | `deploy/rabbitmq.conf` |
 
 ## What bites
 
