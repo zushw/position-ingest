@@ -63,6 +63,10 @@ type Store struct {
 	lastPosition bool
 }
 
+// maxRecords is how many records go in one command: 500 packets of the largest. MongoDB takes 100,000, but if they are all
+// there already the list of refusals does not fit in its answer, and the save fails however many times it is tried.
+const maxRecords = 50_000
+
 // minutesAtOnce is how much of a period one request to the database looks through.
 const minutesAtOnce = 240
 
@@ -143,15 +147,32 @@ func (s *Store) Save(ctx context.Context, packets []position.Packet) error {
 	if len(docs) == 0 {
 		return nil
 	}
-	// Unordered, so one repeated position does not stop the ones after it.
-	_, err := s.history.InsertMany(ctx, docs, options.InsertMany().SetOrdered(false))
-	if _, err := duplicates(err); err != nil { // a duplicate is a position we already have
-		return fmt.Errorf("save history: %w", err)
+	for part := range slices.Chunk(docs, maxRecords) {
+		if _, err := duplicates(s.insert(ctx, part)); err != nil { // a duplicate is a position we already have
+			return fmt.Errorf("save history: %w", err)
+		}
 	}
 	if !s.lastPosition {
 		return nil
 	}
 	return s.saveLast(ctx, newest)
+}
+
+// insert is InsertMany without what it returns: the identity of each record, which the driver reads back from what it has just
+// written, asking for 4 KB each time. That was half of the memory the processor threw away (docs/load/profile.md). When
+// the driver no longer does it (https://github.com/mongodb/mongo-go-driver/pull/2765), its own function can come back.
+//
+// InsertMany also tries once more after an election or a lost connection, in a replica set. This does not: Save fails, and the queue
+// delivers the batch again.
+func (s *Store) insert(ctx context.Context, docs []record) error {
+	return s.history.Database().RunCommand(ctx, bson.D{
+		{Key: "insert", Value: s.history.Name()},
+		{Key: "documents", Value: docs},
+		// So one repeated position does not stop the ones after it.
+		{Key: "ordered", Value: false},
+		// What Connect asks of every write does not reach a command.
+		{Key: "writeConcern", Value: bson.D{{Key: "j", Value: true}}},
+	}).Err()
 }
 
 func (s *Store) saveLast(ctx context.Context, newest map[string]reading) error {
@@ -195,12 +216,21 @@ func lastWrites(readings []reading, upsert bool) []mongo.WriteModel {
 // duplicates returns which writes were refused because the document was already there. Any other failure comes
 // back as the error.
 func duplicates(err error) ([]int, error) {
-	var bulk mongo.BulkWriteException
-	if !errors.As(err, &bulk) || bulk.WriteConcernError != nil {
+	var failed []mongo.WriteError
+	var bulk mongo.BulkWriteException // of the last positions
+	var command mongo.WriteException  // of the history
+	switch {
+	case errors.As(err, &bulk) && bulk.WriteConcernError == nil:
+		for _, e := range bulk.WriteErrors {
+			failed = append(failed, e.WriteError)
+		}
+	case errors.As(err, &command) && command.WriteConcernError == nil:
+		failed = command.WriteErrors
+	default:
 		return nil, err
 	}
-	refused := make([]int, len(bulk.WriteErrors))
-	for i, e := range bulk.WriteErrors {
+	refused := make([]int, len(failed))
+	for i, e := range failed {
 		if e.Code != duplicateKey {
 			return nil, err
 		}

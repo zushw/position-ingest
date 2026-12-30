@@ -48,8 +48,8 @@ nothing, and asking for more (the majority) should lose. Killed while writing:
 | 8.0.40, majority and journal | 28 | **24** |
 
 `sh load/durability.sh` repeats it with two databases that differ only in what they are asked for. In 45 s, the one asked for
-the disk lost nothing in 9 kills, and the one asked for the majority lost in 3 of 9. `TestConfirmedMeansOnTheDisk` in
-`internal/store/store_test.go` holds it in the suite by counting syncs.
+the disk lost nothing in 9 kills, and the one asked for the majority lost in 3 of 9. The script asks through the
+driver alone. `TestConfirmedMeansOnTheDisk` in `internal/store/store_test.go` holds it in the suite for the two writes of this system, by counting syncs.
 
 ## The way out
 

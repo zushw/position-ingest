@@ -1,6 +1,6 @@
 ---
 status: draft
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 ---
 
 # Overview — what this system is today
@@ -38,7 +38,8 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 
 ## 4. What it is not, yet
 
-- The four cores are what limits it, at some 19,000 positions a second ([`queue.md`](load/queue.md)). Nothing was done yet to use less of them: Stage 1.5.
+- The four cores are what limits it, at some 19,000 positions a second ([`queue.md`](load/queue.md)). Stage 1.5 took a fifth of the CPU
+  of the program that saves, which is some 3% of the whole: the highest rate is the same ([`profile.md`](load/profile.md)).
 - Nothing was measured for longer than ten minutes.
 
 Out of scope for good: maps, screens, login, routing, cloud, Kubernetes, several copies of the broker or the

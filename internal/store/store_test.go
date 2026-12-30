@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/zushw/position-ingest/internal/brokertest"
 	"github.com/zushw/position-ingest/internal/position"
@@ -114,6 +115,85 @@ func TestTheNewerOfTwoFirstPositionsWins(t *testing.T) {
 	}
 }
 
+// The command and its answer both have a largest size, and here the names of the vehicles are the longest there are. Saved
+// again, every record is refused as a duplicate, which is what "already saved" looks like.
+func TestASaveLargerThanOneCommand(t *testing.T) {
+	s := open(t)
+	const each, vehicles = position.MaxPerPacket, 2*maxRecords/position.MaxPerPacket + 1
+	start := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	packets := make([]position.Packet, vehicles)
+	for v := range packets {
+		packets[v].VehicleID = fmt.Sprintf("%064d", v)
+		for i := range each {
+			packets[v].Positions = append(packets[v].Positions, position.Position{RecordedAt: start.Add(time.Duration(i) * time.Second)})
+		}
+	}
+	for range 2 {
+		if err := s.Save(t.Context(), packets); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.Count(t.Context(), start, start.Add(time.Hour)); err != nil || n != each*vehicles {
+			t.Fatalf("%d stored, want %d (%v)", n, each*vehicles, err)
+		}
+	}
+}
+
+// Only a duplicate is a position that is there already. The queue forgets what Save says it saved.
+func TestARecordTheDatabaseRefusesIsAnError(t *testing.T) {
+	s := open(t)
+	now := time.Now()
+	stored, refused, good := packetAt("stored", now), packetAt("refused", now), packetAt("good", now)
+	refused.Positions[0].Lat = 80
+	if err := s.Save(t.Context(), []position.Packet{stored}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.history.Database().RunCommand(t.Context(), bson.D{{Key: "collMod", Value: s.history.Name()},
+		{Key: "validator", Value: bson.D{{Key: "lat", Value: bson.D{{Key: "$lt", Value: 70}}}}}}).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(t.Context(), []position.Packet{stored, refused, good}); err == nil {
+		t.Error("a save that left a position out said nothing")
+	}
+	// The one after it is saved all the same: one bad record must not hold the others back.
+	if n, err := s.Count(t.Context(), now.Add(-time.Second), now.Add(time.Second)); err != nil || n != 2 {
+		t.Errorf("%d stored, want 2 (%v)", n, err)
+	}
+}
+
+// What is not known to be saved has to come back as an error, or the queue forgets it.
+func TestOnlyDuplicatesAreForgiven(t *testing.T) {
+	duplicate, other := mongo.WriteError{Index: 3, Code: duplicateKey}, mongo.WriteError{Index: 4, Code: 121}
+	notOnTheDisk := &mongo.WriteConcernError{Code: 64}
+	bulk := func(errs ...mongo.WriteError) (all []mongo.BulkWriteError) {
+		for _, e := range errs {
+			all = append(all, mongo.BulkWriteError{WriteError: e})
+		}
+		return all
+	}
+	for name, tt := range map[string]struct {
+		err      error
+		forgiven bool
+	}{
+		"nothing went wrong":                      {nil, true},
+		"history: a duplicate":                    {mongo.WriteException{WriteErrors: mongo.WriteErrors{duplicate}}, true},
+		"history: another among duplicates":       {mongo.WriteException{WriteErrors: mongo.WriteErrors{duplicate, other}}, false},
+		"history: not on the disk":                {mongo.WriteException{WriteConcernError: notOnTheDisk}, false},
+		"history: a duplicate, not on the disk":   {mongo.WriteException{WriteErrors: mongo.WriteErrors{duplicate}, WriteConcernError: notOnTheDisk}, false},
+		"last position: a duplicate":              {mongo.BulkWriteException{WriteErrors: bulk(duplicate)}, true},
+		"last position: another among duplicates": {mongo.BulkWriteException{WriteErrors: bulk(duplicate, other)}, false},
+		"last position: not on the disk":          {mongo.BulkWriteException{WriteConcernError: notOnTheDisk}, false},
+		"the command was refused":                 {mongo.CommandError{Code: 64}, false},
+		"the time ended":                          {context.DeadlineExceeded, false},
+	} {
+		if _, err := duplicates(tt.err); (err == nil) != tt.forgiven {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if refused, _ := duplicates(mongo.WriteException{WriteErrors: mongo.WriteErrors{duplicate}}); !slices.Equal(refused, []int{3}) {
+		t.Errorf("refused %v, want the third", refused)
+	}
+}
+
 func TestCloseDoesNotWaitForAFrozenDatabase(t *testing.T) {
 	uri := os.Getenv("TEST_MONGO_URI")
 	if uri == "" {
@@ -142,8 +222,11 @@ func TestCloseDoesNotWaitForAFrozenDatabase(t *testing.T) {
 //
 // It is what happens to a MongoDB that runs alone and is asked for the majority: it starts the sync and leaves the
 // waiting to the replication, which it does not have. Nothing shows until it dies at the wrong moment.
+//
+// Each of the two writes of a save is seen alone: after both, the one that waits would cover for the one that does not.
 func TestConfirmedMeansOnTheDisk(t *testing.T) {
 	s := open(t)
+	s.lastPosition = false
 	syncs := func() int64 {
 		t.Helper()
 		status, err := s.client.Database("admin").RunCommand(t.Context(), bson.D{{Key: "serverStatus", Value: 1}}).Raw()
@@ -152,28 +235,36 @@ func TestConfirmedMeansOnTheDisk(t *testing.T) {
 		}
 		return status.Lookup("wiredTiger", "log", "log sync operations").AsInt64()
 	}
-	const workers = 8
-	var saved atomic.Int64
-	before := syncs()
-	var wg sync.WaitGroup
-	for w := range workers {
-		wg.Go(func() {
-			for start := time.Now(); time.Since(start) < time.Second; {
-				n := saved.Add(1)
-				p := position.Packet{VehicleID: fmt.Sprintf("w%d-%d", w, n), Positions: []position.Position{{RecordedAt: time.Now().Truncate(time.Millisecond)}}}
-				if err := s.Save(t.Context(), []position.Packet{p}); err != nil {
-					t.Error(err)
-					return
-				}
+	for name, write := range map[string]func(reading) error{
+		"the history": func(r reading) error {
+			return s.Save(t.Context(), []position.Packet{{VehicleID: r.Vehicle, Positions: []position.Position{{RecordedAt: r.RecordedAt}}}})
+		},
+		"the last position": func(r reading) error { return s.saveLast(t.Context(), map[string]reading{r.Vehicle: r}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			const workers = 8
+			var saved atomic.Int64
+			before := syncs()
+			var wg sync.WaitGroup
+			for w := range workers {
+				wg.Go(func() {
+					for start := time.Now(); time.Since(start) < time.Second; {
+						n := saved.Add(1)
+						if err := write(reading{Vehicle: fmt.Sprintf("w%d-%d", w, n), RecordedAt: time.Now().Truncate(time.Millisecond)}); err != nil {
+							t.Error(err)
+							return
+						}
+					}
+				})
 			}
+			wg.Wait()
+			done := syncs() - before + 1 // one may have been under way
+			if saved.Load() > workers*done {
+				t.Errorf("%d saves confirmed by %d syncs of the disk, for %d workers that wait: not all of them waited", saved.Load(), done, workers)
+			}
+			t.Logf("%d saves, %d syncs", saved.Load(), done)
 		})
 	}
-	wg.Wait()
-	done := syncs() - before + 1 // one may have been under way
-	if saved.Load() > workers*done {
-		t.Errorf("%d saves confirmed by %d syncs of the disk, for %d workers that wait: not all of them waited", saved.Load(), done, workers)
-	}
-	t.Logf("%d saves, %d syncs", saved.Load(), done)
 }
 
 // The identity is the device's time cut in two around the vehicle, in the order in which the history is stored.

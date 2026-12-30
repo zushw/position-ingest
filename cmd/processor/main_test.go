@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -91,5 +93,14 @@ func TestAnAddressThatCannotWorkStopsTheStart(t *testing.T) {
 	t.Setenv("MONGO_URI", "mongo:27017")
 	if err := run(t.Context()); err == nil {
 		t.Error("started with an address that is not one")
+	}
+}
+
+// It is how the numbers of docs/load/profile.md are taken again, on the port of the metrics.
+func TestTheProfileCanBeTaken(t *testing.T) {
+	w := httptest.NewRecorder()
+	http.DefaultServeMux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/debug/pprof/allocs", nil))
+	if w.Code != http.StatusOK || w.Body.Len() == 0 {
+		t.Errorf("answered %d with %d bytes", w.Code, w.Body.Len())
 	}
 }

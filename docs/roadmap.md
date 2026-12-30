@@ -29,7 +29,7 @@ Numbers: `N.M` = Stage `M` of Step `N`. **One Stage in flight at a time.**
 
 | # | Step | State | Detail |
 |---|---|---|---|
-| **1** | Positions go from the vehicle to the database at a measured rate, and what happens at the limit is known | 🟡 open | [`roadmap/step-1.md`](roadmap/step-1.md) |
+| **1** | Positions go from the vehicle to the database at a measured rate, and what happens at the limit is known | ✅ done on 2026-12-30 | [`roadmap/step-1.md`](roadmap/step-1.md) |
 
 ## Out of the queue
 

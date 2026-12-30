@@ -26,7 +26,8 @@ nothing else heavy running. The load generator runs inside the same Docker and t
 - **The rate does not fall along the run**, which is what the previous index did.
 - **The last position is at the edge of what was wanted**, and one run of the three went over it. Half of them take 5 ms. With
   the generator, the five programs were using some 3.3 of the 4 cores; that the slow ones wait for a core is likely, and was not
-  proven.
+  proven. **Stage 1.5** saw it within 26 to 38 ms with the computer free and the disk quick, and at 160 to 212 ms beside programs that take a core or two
+  ([`profile.md`](profile.md)).
 - The times to disk come from ranges, and are the upper end of the one the value falls in.
 
 The charts are of run 3, the middle one by the answer to the device.
@@ -63,6 +64,9 @@ xychart-beta
     y-axis "messages" 0 --> 2755
     line [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 478, 0, 0, 0, 445, 0, 518, 0, 0, 0, 0, 0, 295, 139, 249, 487, 1551, 0, 0, 676, 213, 0, 0, 0, 0, 0, 0, 54, 0, 0, 1652, 0, 0, 1096, 0, 1018, 142, 0, 660, 852, 0, 575, 120, 2504, 0, 0]
 ```
+
+**Once more on 2026-12-30, with the code of the end of Stage 1.5** and 209 million positions stored: 6,000,000 accepted, none missing, the last position within 32 ms and
+the answer within 228 ms, 99%. It is one run ([`profile.md`](profile.md)).
 
 ## How many positions to save at a time
 
