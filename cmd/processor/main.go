@@ -9,6 +9,7 @@ import (
 	"log"
 	"math/rand/v2"
 	"net/http"
+	_ "net/http/pprof" // on the port of the metrics, which only this computer reaches (compose.yaml)
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
