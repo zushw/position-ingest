@@ -1,12 +1,11 @@
-# State — updated on 2026-12-29
+# State — updated on 2026-12-30
 
 > **Rule of this file: state is REPLACED, never appended.** What happened lives in the `git log`.
 
 ## In flight
 
-Nothing. Stages 1.1 to 1.4 are in `develop`. Stage 1.4 measured that the queue stays, that the processor is what limits the entry, and that
-a minute without the database refuses nothing. Next is Stage 1.5,
-one improvement found with `pprof` and the final README; it has no plan yet.
+Stage 1.5, on `feat/stage-1-5-tuning`, not sent: one improvement found with `pprof`, and the final README. Plan and progress:
+`../stages/1.5-tuning/technical.md`. Stages 1.1 to 1.4 are in `develop`.
 
 ## Deploy obligations
 

@@ -1,6 +1,6 @@
 ---
 status: open
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 bounded_context: ingest
 ---
 
@@ -17,7 +17,7 @@ machine, what stops it, and what happens when a part fails.
 | **1.2** | failures | M | ✅ done on 2026-12-23 | a part that stops loses nothing that was confirmed, and each case has a test |
 | **1.3** | measurement | M | ✅ done on 2026-12-24 | a position can be read back, and the target is held for ten minutes with a full database, in charts anyone can reproduce |
 | **1.4** | experiments | M | ✅ done on 2026-12-29 | the queue is compared with writing directly, and the first part to give way is known |
-| **1.5** | tuning | M | pending | one improvement found with `pprof`, before and after, and the final README |
+| **1.5** | tuning | M | in progress | one improvement found with `pprof`, before and after, and the final README |
 
 Stage 1.1 was built before the harness was installed: it has no plan, and its review was made afterwards. The review
 found three serious defects and seven others that mattered; all were fixed before Stage 1.2.
