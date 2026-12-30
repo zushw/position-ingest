@@ -142,8 +142,11 @@ func TestCloseDoesNotWaitForAFrozenDatabase(t *testing.T) {
 //
 // It is what happens to a MongoDB that runs alone and is asked for the majority: it starts the sync and leaves the
 // waiting to the replication, which it does not have. Nothing shows until it dies at the wrong moment.
+//
+// Each of the two writes of a save is seen alone: after both, the one that waits would cover for the one that does not.
 func TestConfirmedMeansOnTheDisk(t *testing.T) {
 	s := open(t)
+	s.lastPosition = false
 	syncs := func() int64 {
 		t.Helper()
 		status, err := s.client.Database("admin").RunCommand(t.Context(), bson.D{{Key: "serverStatus", Value: 1}}).Raw()
@@ -152,28 +155,36 @@ func TestConfirmedMeansOnTheDisk(t *testing.T) {
 		}
 		return status.Lookup("wiredTiger", "log", "log sync operations").AsInt64()
 	}
-	const workers = 8
-	var saved atomic.Int64
-	before := syncs()
-	var wg sync.WaitGroup
-	for w := range workers {
-		wg.Go(func() {
-			for start := time.Now(); time.Since(start) < time.Second; {
-				n := saved.Add(1)
-				p := position.Packet{VehicleID: fmt.Sprintf("w%d-%d", w, n), Positions: []position.Position{{RecordedAt: time.Now().Truncate(time.Millisecond)}}}
-				if err := s.Save(t.Context(), []position.Packet{p}); err != nil {
-					t.Error(err)
-					return
-				}
+	for name, write := range map[string]func(reading) error{
+		"the history": func(r reading) error {
+			return s.Save(t.Context(), []position.Packet{{VehicleID: r.Vehicle, Positions: []position.Position{{RecordedAt: r.RecordedAt}}}})
+		},
+		"the last position": func(r reading) error { return s.saveLast(t.Context(), map[string]reading{r.Vehicle: r}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			const workers = 8
+			var saved atomic.Int64
+			before := syncs()
+			var wg sync.WaitGroup
+			for w := range workers {
+				wg.Go(func() {
+					for start := time.Now(); time.Since(start) < time.Second; {
+						n := saved.Add(1)
+						if err := write(reading{Vehicle: fmt.Sprintf("w%d-%d", w, n), RecordedAt: time.Now().Truncate(time.Millisecond)}); err != nil {
+							t.Error(err)
+							return
+						}
+					}
+				})
 			}
+			wg.Wait()
+			done := syncs() - before + 1 // one may have been under way
+			if saved.Load() > workers*done {
+				t.Errorf("%d saves confirmed by %d syncs of the disk, for %d workers that wait: not all of them waited", saved.Load(), done, workers)
+			}
+			t.Logf("%d saves, %d syncs", saved.Load(), done)
 		})
 	}
-	wg.Wait()
-	done := syncs() - before + 1 // one may have been under way
-	if saved.Load() > workers*done {
-		t.Errorf("%d saves confirmed by %d syncs of the disk, for %d workers that wait: not all of them waited", saved.Load(), done, workers)
-	}
-	t.Logf("%d saves, %d syncs", saved.Load(), done)
 }
 
 // The identity is the device's time cut in two around the vehicle, in the order in which the history is stored.
