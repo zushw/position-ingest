@@ -4,7 +4,7 @@
 
 ## In flight
 
-Stage 1.5 is done on `feat/stage-1-5-tuning`, **not sent**, and with it Step 1. The program that saves uses a fifth less CPU, and the README is the
+Stage 1.5 is done on `feat/stage-1-5-tuning`, on GitHub and **not joined to `develop`**, and with it Step 1. The program that saves uses a fifth less CPU, and the README is the
 final one. Stages 1.1 to 1.4 are in `develop`. There is no next Step yet.
 
 ## Deploy obligations
@@ -13,7 +13,7 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- Sending the branch of Stage 1.5, and its pull request into `develop`.
+- The pull request of Stage 1.5 into `develop`.
 - One line of `CLAUDE.md`: `node --test tools/` does not run with Node 25; it is `node --test "tools/*.test.mjs"`.
 - Whether lessons L13, L14 and L15 become questions of the skills `stage-plan` and `docs-close-the-stage`.
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
