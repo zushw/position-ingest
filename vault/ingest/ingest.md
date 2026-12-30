@@ -1,6 +1,6 @@
 ---
 tags: [ingest]
-last_verified_commit: 484597b
+last_verified_commit: b918c5b
 ---
 
 # The path of a packet
@@ -37,6 +37,7 @@ The receiver starts and receives without the database; only the reads need it.
 | Limit | Value | Where |
 |---|---|---|
 | queue | 1,000,000 messages or 1 GB, whichever comes first | `internal/queue/queue.go` |
+| records in one command of the history | 50,000 | `internal/store/store.go`, `maxRecords` |
 | batch, wait, workers, prefetch | 500 packets, 50 ms, 4, 1,000 | `compose.yaml`, by environment |
 | one try to save | 30 s | `cmd/processor/main.go` |
 | silence of the broker before it is replaced | 10 s | `internal/queue/socket.go` |
@@ -55,6 +56,9 @@ The receiver starts and receives without the database; only the reads need it.
   the value that matters.
 - Asked for a list of identities, or for the order, MongoDB 9.0 reads everything in between, or everything there is. Ask for one
   range for each minute, and sort in Go.
+- The history goes as an `insert` command and not through `InsertMany`, which reads each record back to return its identity. A command does not take the
+  request for the disk from the client: it is written in it, and `TestConfirmedMeansOnTheDisk` fails without it (`docs/load/profile.md`).
+- The profile of the processor is at `/debug/pprof/`, on the port of its metrics. The receiver has none.
 - A database with the history of before ADR 1.3.0001 is refused at the start, and not touched.
 - Each worker has a channel of its own, so "acknowledge everything up to here" covers only its own messages.
 - The broker confirms a message even when no queue takes it. `queue.go` publishes as mandatory and looks for what

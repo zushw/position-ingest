@@ -23,7 +23,7 @@ The README still says "stage 4 of 5". Whoever evaluates the project reads it and
 | 6 | A test that ends the program is seen by the gate | done | `64b68a3` |
 | 7 | The final README | done | the one that changes `README.md` |
 | 8 | Audit | done | the same, and the test before it |
-| 9 | Documentation closing | pending | — |
+| 9 | Documentation closing | done | the last one of the branch |
 
 **Decisions closed after approval:** approved on 2026-12-30.
 **`[deviation]` / `[finding]` accumulated:** in *Post-execution*, by task.
@@ -230,6 +230,8 @@ of each request to the database, ended well.
   16 more loads and what they can and cannot say.
 - `[finding]` No test failed when an answer that says "not on the disk" was taken for a saved batch. `TestOnlyDuplicatesAreForgiven` does, seen for both writes.
 - `[finding]` The first minute without the database was refused by the script, and the page did not say so.
+- `[finding]` Two commits were made in the same command as a check, before its answer was read, which is lesson L11 again. One check was red: a link to a page not yet in
+  git, right in the commit itself.
 - `[finding]` The README had the highest rate without the time of its answers, a time for the queue to be empty that was in no page, and memory read after the load as if it
   were the most.
 - `[finding]` `load/durability.sh` asks through the driver, and not through the new command. The rule and the ADR say so; the counting test and the kills are what covers it.
