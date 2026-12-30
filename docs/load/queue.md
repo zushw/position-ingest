@@ -18,7 +18,7 @@ first run, 124 million at the end of the last.
 - **Its price** is about one core at 10,000 a second, twice as many confirmations asked of the disk, and a highest rate of some 19,000 a second instead of about 29,000, or more.
 - **What limits the entry is the processor**, the four cores together, and not one part of the system.
 - **With the queue, the answers can be very late during a minute without the database and after it**, up to 42 s. The disk of this
-  computer is slow then. Why it gets slow is not known, nor whether the new limit of the broker's log makes it more frequent.
+  computer is slow then, and it gets slow [without this system too](#it-is-the-disk-and-not-the-system).
 
 ## A normal day: 10,000 a second for two minutes
 
@@ -97,10 +97,57 @@ What was tried, on the same day:
 | Would more channels to the broker help? | No: 7,102 and 7,599 with 32, against those two with 8. A tie |
 | Does the disk get slow without this system? | Not seen, in seven minutes of 10 MB a second written by a small program. Writing to new files, as the broker does, took about twice as long as writing over the same room, 4.0 ms against 1.7 and 2.3, with some seconds near 11. That is far from what was seen with the broker. In ten minutes more, of zeros, there were three moments of about a second, 2.5 minutes apart, with 33 ms seen from Windows and under 5 ms from inside Docker |
 
-**So the late answers come from the disk, and why this disk gets slow for a minute is not known.** Without the queue it was not seen
+**So the late answers come from the disk.** That day it was not known whether the system made the disk slow; the next section answers it. Without the queue it was not seen
 in four runs, which says little: nothing is written while the database is away then, and that is when the slow stretches began. The same
 broker with the same 64 MiB, in the night of 2026-12-25, answered everything in under 0.5 s, in one run. Two more pairs were begun and
 stopped before they had a result.
+
+## It is the disk, and not the system
+
+Measured on 2026-12-30, code of commit `3720976`, 215 to 226 million positions stored, the disk 88% full. Once a second three small writes were timed: from Windows, outside
+Docker; from Docker, straight to its virtual disk; and from Docker, to a common file. When the system is late the three are mostly slow together, so what is slow is under Docker.
+
+**The disk gets slow without the system.** Small programs wrote from Windows, with this project stopped, and each program waited for one write before the next. Docker was open, with some containers
+of other projects doing nothing:
+
+| What was written | Seconds in which half of the writes took 5 ms or more |
+|---|---|
+| 400 a second of 25 KB, at the end of a file, 260 s | 0% |
+| 300 a second of 20 KB, at the end of a file, twice 45 s | 2 · 8% |
+| the same, and 5 MB more each second, twice 45 s | 0 · 0% |
+| the same, and 100 a second of 20 KB in pieces of 4 KB all over a file of 1 GB, twice 45 s | 24 · 6% |
+| the three together, as a broker and a database do, 75 s | **32%** |
+| the three together, from Docker | 37% |
+
+It comes and goes by itself, some seconds at a time, and writes all over a file seem to bring it more. That file of 1 GB is written just before, which may weigh too.
+
+**The same system does not get late when the queue does not wait for the disk.** 10,000 a second for 45 s, and in the middle of it another program kept the disk busy for 20 s.
+In turns, two runs of each:
+
+| The queue | Half of the answers under | The longest |
+|---|---|---|
+| on the disk, as it is | 12.7 · 13.2 s | 16.4 · 14.7 s |
+| on the disk, 64 channels in place of 8 | 12.7 · 8.4 s | 16.2 · 12.1 s |
+| **in memory** | **0.007 · 0.007 s** | 0.9 · 0.9 s |
+
+Nothing was refused nor lost in the six. In memory the disk also has less to do, so it was not as slow as in the others. Only the queue was moved: the receiver, the
+generator, the database and the processor of positions are the same. More channels do not help.
+
+**Why some milliseconds become many seconds.** The devices do not stop: what is not answered in a second is added to the next. At 4,700 answered of 10,000 due,
+40 s leave some 212,000 packets behind, which is 21 s of load. That is a reckoning, and the size of what was seen.
+
+| Could it be something else? | |
+|---|---|
+| Heat | No. The disk counts the times it slowed itself down for heat: 145 in its life, and none in these tests. It was as hot in the 260 quick seconds |
+| A fault of the disk | None on its own record: no errors, all of its spare room, 36% of its life used |
+| Another program | None was seen writing much; what Windows wrote and Docker did not was as much in the quick seconds as in the slow ones |
+| The limit of 64 MiB of the broker's log | It is not the cause: there is no broker in the first table. Whether it makes it more frequent was not measured |
+
+**What the disk does in those seconds is not known.** It is a common laptop SSD, nearly full, and such disks stop to tidy up what they hold; that is likely, and was not proven.
+Freeing room and measuring again would tell. A disk of a server was not tried.
+
+With almost nothing to do the same disk takes 12 to 15 ms, when it is asked every 50 ms or less often, and 1 ms when asked every 20 ms. It looks like it goes to sleep. The slow
+stretches under load are another thing: the disk was busy then.
 
 ## The highest rate
 

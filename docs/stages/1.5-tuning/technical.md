@@ -109,7 +109,8 @@ No record changes shape in this Stage, so there is none to look for repetition i
 
 ## Out of scope (explicit)
 
-- Why the disk gets slow for a minute, and whether the limit of 64 MiB makes it more frequent. The README says that it is not known.
+- Whether the limit of 64 MiB makes the slow stretches of the disk more frequent.
+- `[deviation]` Why the disk gets slow was out of scope, and was looked into after the closing: it does so without the system (`docs/load/queue.md`).
 - Making the receiver cheaper: no option above pays for itself.
 - Making the repository public, which is the owner's decision.
 - Proving why the last position is at the edge of 50 ms, if it still is.

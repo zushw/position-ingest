@@ -103,7 +103,7 @@ saves were confirmed by 9 syncs.
 
 **The very late answers are still there.** Three loads at 10,000 a second had them, within 22 minutes of the same night: that minute without the database, and two normal
 ones, with 99% of the answers under 12.6 and 3.7 s. In the first of the normal ones the disk took more than a second to confirm once, and the entry fell to 4,157 a second with
-CPU to spare. It is what [`queue.md`](queue.md) describes, seen before this change, and why the disk does it is still not known.
+CPU to spare. It is what [`queue.md`](queue.md) describes, seen before this change, and [the disk does it without this system](queue.md#it-is-the-disk-and-not-the-system).
 
 **All three were with the version after**, so it was asked whether the change brings them:
 
@@ -115,7 +115,7 @@ CPU to spare. It is what [`queue.md`](queue.md) describes, seen before this chan
 | 8 loads of 2 minutes: 99% of the answers under | 138 to 183 ms | 150 to 365 ms |
 | Syncs of the disk in each of those 8 | 43,053 to 49,087 | 46,389 to 50,332 |
 
-**No link was found, and it cannot be ruled out.** What reaches the disk is the same, and none of those 40 loads was slow. Of the normal loads with the computer free, counted
+**No link was found.** The disk gets slow with nothing of this project running, which is enough to explain the three; that the change makes it more frequent cannot be ruled out by counting. What reaches the disk is the same, and none of those 40 loads was slow. Of the normal loads with the computer free, counted
 all together, 2 in 30 were late after and 0 in 29 before, which is no difference to rely on. In the runs of the bytes the version after made fewer and larger writes, 0.011
 a position against 0.015; those were also the slow ones, and in the 40 loads, with none slow, the syncs are as many. What else ran on Windows was not recorded during the kills, the
 bytes, the second minute and the 12 short loads.

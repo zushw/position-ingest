@@ -89,9 +89,10 @@ All of them, with what was refused: [`docs/adr`](docs/adr/INDEX.md).
 
 ## Known limits, and what I could not explain
 
-- **Some answers are very late: up to 42 s after a minute without the database**, and once 13 s on a normal day. Now and then the disk of this
-  computer gets slow for a minute or so: 8 ms or more to confirm a write in place of 1, and over 20 in part of it. Made slow on purpose, it made the answers
-  late, though not by as much. **Why it gets slow was not found**, nor whether the limit I put on the log of the broker makes it more frequent. Nothing is refused nor lost.
+- **Some answers are very late: up to 42 s after a minute without the database**, and once 13 s on a normal day. **It is the disk of this
+  laptop, and not the system**: it goes from 1 ms to confirm a write to 10 or 30, for some seconds at a time, and does it with this project stopped, written to from outside Docker.
+  With the disk made slow by another program, half of the answers took 8 to 13 s; with the queue in memory and the rest the same, 7 ms
+  ([the tests](docs/load/queue.md#it-is-the-disk-and-not-the-system)). What the disk does inside in that time cannot be seen from here. Nothing is refused nor lost.
 - **The last position of a vehicle went over the 50 ms wanted in one run of four**, and beside other programs that take a core or two it is 160 to 212 ms. A slow disk did it
   too, once: 98 ms. That it waits for a core is likely, and not proven.
 - **Minutes, not days.** At this rate a day is 864 million positions, over 100 GB by reckoning. Nothing here ran for more than ten minutes at a time.

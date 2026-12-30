@@ -27,9 +27,9 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
   came after 50 minutes of writing without a rest. That a disk 90% full gets slower then is likely, and was not tested.
   The history as it is kept since Stage 1.3 hardly reads the disk to save.
 - **After a minute without the database the answers can be very late**, up to 42 s in one run of three, when the disk takes 20 ms or more
-  to confirm in place of 1. That a slow disk does it was shown by holding it slow on purpose; why it gets slow by itself for a
-  minute was not found, nor whether the limit of 64 MiB makes it more frequent: 4 runs of 7 with it, 1 of 6 with the old one, too few
-  to tell (`../load/queue.md`). The disk is 89% full, which was already a suspect above.
+  to confirm in place of 1. It is the disk and not the system: it gets slow the same way
+  with nothing of the project running, and with the queue in memory the answers are not late. What the disk does inside in that time is not
+  known; it is nearly full, which was already a suspect above (`../load/queue.md`).
 - **The computer stood still for some five seconds at 20:09 of 2026-12-23, and what caused it is not known.** It was outside
   this system, and gave 2,048 refusals in one run. Ruled out: a jump of the clock, and another load. The runs now record
   such pauses.
