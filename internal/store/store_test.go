@@ -114,6 +114,51 @@ func TestTheNewerOfTwoFirstPositionsWins(t *testing.T) {
 	}
 }
 
+// The command and its answer both have a largest size, and here the names of the vehicles are the longest there are. Saved
+// again, every record is refused as a duplicate, which is what "already saved" looks like.
+func TestASaveLargerThanOneCommand(t *testing.T) {
+	s := open(t)
+	const each, vehicles = position.MaxPerPacket, 2*maxRecords/position.MaxPerPacket + 1
+	start := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	packets := make([]position.Packet, vehicles)
+	for v := range packets {
+		packets[v].VehicleID = fmt.Sprintf("%064d", v)
+		for i := range each {
+			packets[v].Positions = append(packets[v].Positions, position.Position{RecordedAt: start.Add(time.Duration(i) * time.Second)})
+		}
+	}
+	for range 2 {
+		if err := s.Save(t.Context(), packets); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.Count(t.Context(), start, start.Add(time.Hour)); err != nil || n != each*vehicles {
+			t.Fatalf("%d stored, want %d (%v)", n, each*vehicles, err)
+		}
+	}
+}
+
+// Only a duplicate is a position that is there already. The queue forgets what Save says it saved.
+func TestARecordTheDatabaseRefusesIsAnError(t *testing.T) {
+	s := open(t)
+	now := time.Now()
+	stored, refused, good := packetAt("stored", now), packetAt("refused", now), packetAt("good", now)
+	refused.Positions[0].Lat = 80
+	if err := s.Save(t.Context(), []position.Packet{stored}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.history.Database().RunCommand(t.Context(), bson.D{{Key: "collMod", Value: s.history.Name()},
+		{Key: "validator", Value: bson.D{{Key: "lat", Value: bson.D{{Key: "$lt", Value: 70}}}}}}).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(t.Context(), []position.Packet{stored, refused, good}); err == nil {
+		t.Error("a save that left a position out said nothing")
+	}
+	// The one after it is saved all the same: one bad record must not hold the others back.
+	if n, err := s.Count(t.Context(), now.Add(-time.Second), now.Add(time.Second)); err != nil || n != 2 {
+		t.Errorf("%d stored, want 2 (%v)", n, err)
+	}
+}
+
 func TestCloseDoesNotWaitForAFrozenDatabase(t *testing.T) {
 	uri := os.Getenv("TEST_MONGO_URI")
 	if uri == "" {
