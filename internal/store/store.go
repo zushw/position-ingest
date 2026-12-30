@@ -161,6 +161,9 @@ func (s *Store) Save(ctx context.Context, packets []position.Packet) error {
 // insert is InsertMany without what it returns: the identity of each record, which the driver reads back from what it has just
 // written, asking for 4 KB each time. That was half of the memory the processor threw away (docs/load/profile.md). When
 // the driver no longer does it (https://github.com/mongodb/mongo-go-driver/pull/2765), its own function can come back.
+//
+// InsertMany also tries once more after an election or a lost connection, in a replica set. This does not: Save fails, and the queue
+// delivers the batch again.
 func (s *Store) insert(ctx context.Context, docs []record) error {
 	return s.history.Database().RunCommand(ctx, bson.D{
 		{Key: "insert", Value: s.history.Name()},

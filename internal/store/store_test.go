@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/zushw/position-ingest/internal/brokertest"
 	"github.com/zushw/position-ingest/internal/position"
@@ -156,6 +157,40 @@ func TestARecordTheDatabaseRefusesIsAnError(t *testing.T) {
 	// The one after it is saved all the same: one bad record must not hold the others back.
 	if n, err := s.Count(t.Context(), now.Add(-time.Second), now.Add(time.Second)); err != nil || n != 2 {
 		t.Errorf("%d stored, want 2 (%v)", n, err)
+	}
+}
+
+// What is not known to be saved has to come back as an error, or the queue forgets it.
+func TestOnlyDuplicatesAreForgiven(t *testing.T) {
+	duplicate, other := mongo.WriteError{Index: 3, Code: duplicateKey}, mongo.WriteError{Index: 4, Code: 121}
+	notOnTheDisk := &mongo.WriteConcernError{Code: 64}
+	bulk := func(errs ...mongo.WriteError) (all []mongo.BulkWriteError) {
+		for _, e := range errs {
+			all = append(all, mongo.BulkWriteError{WriteError: e})
+		}
+		return all
+	}
+	for name, tt := range map[string]struct {
+		err      error
+		forgiven bool
+	}{
+		"nothing went wrong":                      {nil, true},
+		"history: a duplicate":                    {mongo.WriteException{WriteErrors: mongo.WriteErrors{duplicate}}, true},
+		"history: another among duplicates":       {mongo.WriteException{WriteErrors: mongo.WriteErrors{duplicate, other}}, false},
+		"history: not on the disk":                {mongo.WriteException{WriteConcernError: notOnTheDisk}, false},
+		"history: a duplicate, not on the disk":   {mongo.WriteException{WriteErrors: mongo.WriteErrors{duplicate}, WriteConcernError: notOnTheDisk}, false},
+		"last position: a duplicate":              {mongo.BulkWriteException{WriteErrors: bulk(duplicate)}, true},
+		"last position: another among duplicates": {mongo.BulkWriteException{WriteErrors: bulk(duplicate, other)}, false},
+		"last position: not on the disk":          {mongo.BulkWriteException{WriteConcernError: notOnTheDisk}, false},
+		"the command was refused":                 {mongo.CommandError{Code: 64}, false},
+		"the time ended":                          {context.DeadlineExceeded, false},
+	} {
+		if _, err := duplicates(tt.err); (err == nil) != tt.forgiven {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if refused, _ := duplicates(mongo.WriteException{WriteErrors: mongo.WriteErrors{duplicate}}); !slices.Equal(refused, []int{3}) {
+		t.Errorf("refused %v, want the third", refused)
 	}
 }
 
