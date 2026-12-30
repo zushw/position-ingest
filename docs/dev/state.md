@@ -4,7 +4,7 @@
 
 ## In flight
 
-Stage 1.4 is done on `feat/stage-1-4-experiments`, and not sent: it waits for the owner's approval. The queue stays, the processor is what
+Stage 1.4 is done on `feat/stage-1-4-experiments`, which is on GitHub and not yet in `develop`. The queue stays, the processor is what
 limits the entry, and a minute without the database refuses nothing. Stages 1.1, 1.2 and 1.3 are in `develop`. Next is Stage 1.5,
 one improvement found with `pprof` and the final README; it has no plan yet.
 
@@ -14,7 +14,7 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- Sending `feat/stage-1-4-experiments` to GitHub.
+- Opening the pull request of `feat/stage-1-4-experiments` into `develop`.
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 
 ## Uncorrected findings
