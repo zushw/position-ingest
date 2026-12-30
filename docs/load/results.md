@@ -26,7 +26,8 @@ nothing else heavy running. The load generator runs inside the same Docker and t
 - **The rate does not fall along the run**, which is what the previous index did.
 - **The last position is at the edge of what was wanted**, and one run of the three went over it. Half of them take 5 ms. With
   the generator, the five programs were using some 3.3 of the 4 cores; that the slow ones wait for a core is likely, and was not
-  proven.
+  proven. **Stage 1.5** saw it within 26 to 38 ms with the computer free and the disk quick, and at 160 to 212 ms beside programs that take a core or two
+  ([`profile.md`](profile.md)).
 - The times to disk come from ranges, and are the upper end of the one the value falls in.
 
 The charts are of run 3, the middle one by the answer to the device.

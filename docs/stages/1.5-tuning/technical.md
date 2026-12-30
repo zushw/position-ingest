@@ -16,17 +16,17 @@ The README still says "stage 4 of 5". Whoever evaluates the project reads it and
 | # | Task | Status | Commit |
 |---|---|---|---|
 | 1 | This plan is in the repository | done | the one that adds this file |
-| 2 | The processor of positions can be profiled by anyone | pending | — |
-| 3 | The test of "confirmed means on the disk" sees the history by itself | pending | — |
-| 4 | A batch of the history goes as one command | pending | — |
-| 5 | Before and after, three times each, in turns | pending | — |
-| 6 | A test that ends the program is seen by the gate | pending | — |
+| 2 | The processor of positions can be profiled by anyone | done | `3963fc8` |
+| 3 | The test of "confirmed means on the disk" sees the history by itself | done | `4a355ba` |
+| 4 | A batch of the history goes as one command | done | `3ad35f7` |
+| 5 | Before and after, three times each, in turns | done | the one that adds `docs/load/profile.md` |
+| 6 | A test that ends the program is seen by the gate | done | `64b68a3` |
 | 7 | The final README | pending | — |
 | 8 | Audit | pending | — |
 | 9 | Documentation closing | pending | — |
 
 **Decisions closed after approval:** approved on 2026-12-30.
-**`[deviation]` / `[finding]` accumulated:** —
+**`[deviation]` / `[finding]` accumulated:** in *Post-execution*, by task.
 **Waiting on the human:** the push, at the end.
 
 ## Problem
@@ -116,15 +116,15 @@ No record changes shape in this Stage, so there is none to look for repetition i
 
 ## Acceptance criteria
 
-- [ ] Anyone can take the profile of the processor of positions with one command, written in the page — task 2
-- [ ] With the history not asked for the disk, a test fails; today the one meant for it passes — task 3
-- [ ] A batch of more than 100,000 records is saved, a repeated position is not a failure, and any other error is — task 4
-- [ ] The commit before the change and the one after, in turns, three runs of each: memory thrown away per position, processor time, memory, rate,
+- [x] Anyone can take the profile of the processor of positions with one command, written in the page — task 2
+- [x] With the history not asked for the disk, a test fails; today the one meant for it passes — task 3
+- [x] A batch of more than 100,000 records is saved, a repeated position is not a failure, and any other error is — task 4
+- [x] The commit before the change and the one after, in turns, three runs of each: memory thrown away per position, processor time, memory, rate,
       answer, highest rate and last position, with the conditions and the machine — task 5
-- [ ] The highest processor time of the three "after" is under the lowest of the three "before"; if not, the page says that there is no gain — task 5
-- [ ] A minute without the database, and the database killed while it writes, with the change: nothing lost, nothing refused in the first — task 5
-- [ ] A difference smaller than the one between runs of the same case is called a tie — task 5
-- [ ] A test that ends the program while another of its package fails is named by the gate — task 6
+- [x] The highest processor time of the three "after" is under the lowest of the three "before"; if not, the page says that there is no gain — task 5
+- [x] A minute without the database, and the database killed while it writes, with the change: nothing lost, nothing refused in the first — task 5
+- [x] A difference smaller than the one between runs of the same case is called a tie — task 5
+- [x] A test that ends the program while another of its package fails is named by the gate — task 6
 - [ ] The README, in English, says what it is, how to run it, the numbers with conditions and machine, the decisions, and the known limits
       with what was left without an explanation; each number is in a page of `docs/load/` — task 7
 - [ ] The commands of the README were run as they are written, but the hour of measurements — task 7
@@ -197,4 +197,29 @@ About an hour, with nothing else heavy running. It can be stopped between parts.
 
 ## Post-execution
 
-—
+**Task 2.** The test was seen failing with 404.
+
+**Task 3.** Seen failing for each of the two writes when nobody asks for the disk. Until now it passed with the history alone not asking.
+
+**Task 4.** Four lines broken one at a time each made a test fail. The full suite passed, with the race detector.
+
+- `[deviation]` Parts of 50,000 records, and not of 100,000: with 100,000 repeated positions the list of refusals does not fit in the answer of MongoDB.
+- `[finding]` That was already so before the change, and is corrected by it: a save of 100,000 repeated positions failed however many times it was
+  tried. It takes a `BATCH_SIZE` near 1,000 with the largest packets, so the default of 500 never reached it.
+
+**Task 5.** The first round had a last position over 50 ms and a highest rate of 14,459 and 13,036, in both versions. The measurements stopped to look
+for the reason, and the same version gave 17,113 ten minutes later: it was the computer.
+
+- `[decision]` From then on what else runs on Windows is recorded every 10 s. A run counts when it used less than one core on average, a rule set
+  without looking at which version it favoured; the others are shown apart.
+- `[deviation]` Six rounds, and not three: rounds 2 and 3 had other programs beside them for part of the time.
+- `[deviation]` Task 6 was done before task 5 ended.
+- `[finding]` One of the two minutes without the database answered 99% in up to 25.5 s, and one normal run in up to 12.6 s: over the 5 s written here as bad. The disk
+  was slow in the second, seen; in the first it is likely. All such moments fell on the version after, so 24 short runs in turns and the bytes written were
+  added to look for a link. None was found.
+- `[finding]` The last position is within 50 ms with the computer free, and at 160 to 212 ms beside programs that take a core or two.
+
+**Task 6.** Seen on a real package with a test that fails and one that ends the program: the version before named only the first.
+
+- `[finding]` `node --test tools/`, the command in `CLAUDE.md`, does not run these tests with Node 25: it is `node --test "tools/*.test.mjs"`. The line of
+  `CLAUDE.md` is the owner's to change.
