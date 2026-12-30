@@ -65,6 +65,9 @@ xychart-beta
     line [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 478, 0, 0, 0, 445, 0, 518, 0, 0, 0, 0, 0, 295, 139, 249, 487, 1551, 0, 0, 676, 213, 0, 0, 0, 0, 0, 0, 54, 0, 0, 1652, 0, 0, 1096, 0, 1018, 142, 0, 660, 852, 0, 575, 120, 2504, 0, 0]
 ```
 
+**Once more on 2026-12-30, with the code of the end of Stage 1.5** and 209 million positions stored: 6,000,000 accepted, none missing, the last position within 32 ms and
+the answer within 228 ms, 99%. It is one run ([`profile.md`](profile.md)).
+
 ## How many positions to save at a time
 
 Three runs of each, at 10,000 a second for 20 s (5 s with one at a time, which does not keep up). The middle one is shown.

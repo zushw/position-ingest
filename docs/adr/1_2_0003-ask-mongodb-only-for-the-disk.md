@@ -10,6 +10,10 @@ superseded_by:
 
 # 1.2.0003 — MongoDB is asked for the disk, and not for a number of servers
 
+> **Erratum, 2026-12-30:** since Stage 1.5 the history goes as a command, which does not take the request from the client: it is written in
+> the command, `{j: true}`, the same that `writeconcern.Journaled()` sends. `load/durability.sh` compares the two requests with the
+> driver alone, and does not go through that command.
+
 ## Context
 
 The queue forgets a message when the database confirms it, so "saved" has to mean "on the disk". The writes asked for the

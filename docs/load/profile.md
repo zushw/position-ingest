@@ -5,7 +5,7 @@ confirmed position is looked up in the database, one by one, and none was missin
 
 **The computer:** Intel i5-12450HX (12 logical cores), 32 GB, one NVMe disk, Windows 11; Docker with 4 cores and 4 GB, the load
 generator included. Simulated data: 50,000 vehicles, one position per packet, 2,048 connections. 135 million positions stored at the start
-of the first run, 173 million at the end of the last.
+of the first run, 209 million at the start of the last.
 
 ## The answer
 
@@ -45,7 +45,8 @@ client the request for the disk, so it is in the command, and a test fails witho
 
 ## Before and after
 
-In turns. A run counts here when the other programs of Windows used less than one core on average; the rest are below.
+In turns. A run counts here when the other programs of Windows used less than one core on average; the rest are below. The first run after the start was thrown
+away, as planned.
 
 10,000 a second for two minutes, four runs of each:
 
@@ -85,37 +86,52 @@ Asked 10 times a second during two minutes of 10,000 positions a second. 99% und
 
 ## Losing nothing, and the slow disk
 
-With the change, at 10,000 a second:
+With the change:
 
-| | Refused | Confirmed and missing | Answer to the device, 99% under |
-|---|---|---|---|
-| a minute without the database, twice | 0, 0 | 0, 0 of 2,050,000 | **25.5 s** · 0.22 s |
-| the database killed while it writes, three times | 0, 0, 0 | 0, 0, 0 of 290,000 | 0.14 · 0.23 · 0.39 s |
+| | Refused | Confirmed and missing | Answer to the device, 99% under | Queue empty again after |
+|---|---|---|---|---|
+| a minute without the database, at 10,000 a second, first run | 0 | 0 of 2,050,000 | **25.5 s** | 102 s |
+| the same, second run | 0 | 0 of 2,050,000 | 0.22 s | 64 s |
+| the database killed while it writes, three times | 0, 0, 0 | 0, 0, 0 of 290,000 | 0.14 · 0.23 · 0.39 s | |
+| each part taken away once, at 5,000 a second | as in [`failures.md`](failures.md) | 0 in all seven | | |
 
-Three kills are too few to show a rare loss. What shows that the history waits for the disk is a test that counts: taken out of the command, 14,483
+**The first of the two minutes does not count as a good run**, and the script said so: with answers that late the generator had no free connection, and only 82% of what
+was due had been answered while the database was away. In Stage 1.4 the queue took from 149 to 180 s to be empty again after the database was back.
+
+The kills are too few to show a rare loss. What shows that the history waits for the disk is a test that counts: taken out of the command, 14,587
 saves were confirmed by 9 syncs.
 
-**The very late answers are still there.** It was one of the two minutes without the database, and one of the runs with reads on a normal day, with 12.6 s: the
-disk took more than a second to confirm once, and the entry fell to 4,157 a second with processor to spare. It is what [`queue.md`](queue.md) describes, seen
-before this change, and why the disk does it is still not known.
+**The very late answers are still there.** Three loads at 10,000 a second had them, within 22 minutes of the same night: that minute without the database, and two normal
+ones, with 99% of the answers under 12.6 and 3.7 s. In the first of the normal ones the disk took more than a second to confirm once, and the entry fell to 4,157 a second with
+CPU to spare. It is what [`queue.md`](queue.md) describes, seen before this change, and why the disk does it is still not known.
 
-**All of those of this night, with the computer free, were with the version after**, so it was asked whether the change brings them:
+**All three were with the version after**, so it was asked whether the change brings them:
 
-| | Before | After |
+| 10,000 a second, in turns | Before | After |
 |---|---|---|
 | Written by the database, per position, two runs | 195 · 229 bytes | 200 · 197 bytes |
 | Written by the broker, per position, two runs | 494 · 500 bytes | 495 · 503 bytes |
-| 30 s of load, 12 of each in turns: answers over 1 s | none | none |
-| the same: 99% of the answers under | 115 to 219 ms | 130 to 197 ms |
+| 12 loads of 30 s: 99% of the answers under | 115 to 219 ms | 130 to 197 ms |
+| 8 loads of 2 minutes: 99% of the answers under | 138 to 183 ms | 150 to 365 ms |
+| Syncs of the disk in each of those 8 | 43,053 to 49,087 | 46,389 to 50,332 |
 
-Nothing says that it does. The disk was not slow once in those 24, so they do not say how often it happens either.
+**No link was found, and it cannot be ruled out.** What reaches the disk is the same, and none of those 40 loads was slow. Of the normal loads with the computer free, counted
+all together, 2 in 30 were late after and 0 in 29 before, which is no difference to rely on. In the runs of the bytes the version after made fewer and larger writes, 0.011
+a position against 0.015; those were also the slow ones, and in the 40 loads, with none slow, the syncs are as many. What else ran on Windows was not recorded during the kills, the
+bytes, the second minute and the 12 short loads.
+
+## Ten minutes with the final code
+
+Once, with 209 million positions stored: 6,000,000 accepted of 6,000,000, none missing, 99% of the answers under 228 ms and 99% on the disk within 0.52 s. The last position
+of a vehicle came within **32 ms** and an hour of it within 315 ms, 99%. The processor of positions took at most 30 MiB and the receiver 129.
 
 ## The runs beside other programs
 
 For part of the night a program that is not of this system, and the antivirus with it, took from one to almost three cores of the computer, and Windows ran the processor
 slower. Those runs were made again and are not hidden: with that beside it the highest rate went down to 12,952 before and 14,150 after, one
 control run got 8,203 of 10,000 and stopped the part, and the processor of positions used 0.40 of a core before and 0.31 after. The first run of each was made
-without a record of what else was running: 14,459 and 13,036 a second, and 0.34 and 0.28 of a core. In every pair the version after used less.
+without a record of what else was running: 14,459 and 13,036 a second, and 0.34 and 0.28 of a core. In every pair the version after used less. One more run of the
+version before was made to look for the reason, alone and out of the turns, and gave 17,113 a second.
 
 ## What was tried and left out
 
@@ -130,6 +146,9 @@ without a record of what else was running: 14,459 and 13,036 a second, and 0.34 
 
 **Cleaning less often takes a little more away than the correction, and was not chosen**: it leaves the useless work in place and makes it cost less. On
 top of the correction it would give some 0.06 of a core, 2% of the whole, for more memory.
+
+At the highest rate cleaning less often was tried once with each value: 15,469 a second as it was, 17,758 with 400 and 18,340 with 1,000. The disk was slower in the first of
+them, and one run of each says nothing where the same version varies by more.
 
 Joining the writes of the receiver to the broker, 10% of its time, made no difference beyond the variation in one run of each.
 

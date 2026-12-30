@@ -21,8 +21,8 @@ The README still says "stage 4 of 5". Whoever evaluates the project reads it and
 | 4 | A batch of the history goes as one command | done | `3ad35f7` |
 | 5 | Before and after, three times each, in turns | done | the one that adds `docs/load/profile.md` |
 | 6 | A test that ends the program is seen by the gate | done | `64b68a3` |
-| 7 | The final README | pending | — |
-| 8 | Audit | pending | — |
+| 7 | The final README | done | the one that changes `README.md` |
+| 8 | Audit | done | the same, and the test before it |
 | 9 | Documentation closing | pending | — |
 
 **Decisions closed after approval:** approved on 2026-12-30.
@@ -125,9 +125,9 @@ No record changes shape in this Stage, so there is none to look for repetition i
 - [x] A minute without the database, and the database killed while it writes, with the change: nothing lost, nothing refused in the first — task 5
 - [x] A difference smaller than the one between runs of the same case is called a tie — task 5
 - [x] A test that ends the program while another of its package fails is named by the gate — task 6
-- [ ] The README, in English, says what it is, how to run it, the numbers with conditions and machine, the decisions, and the known limits
+- [x] The README, in English, says what it is, how to run it, the numbers with conditions and machine, the decisions, and the known limits
       with what was left without an explanation; each number is in a page of `docs/load/` — task 7
-- [ ] The commands of the README were run as they are written, but the hour of measurements — task 7
+- [x] The commands of the README were run as they are written, but the hour of measurements — task 7
 
 **What would be bad, written before measuring:**
 
@@ -216,8 +216,23 @@ for the reason, and the same version gave 17,113 ten minutes later: it was the c
 - `[deviation]` Task 6 was done before task 5 ended.
 - `[finding]` One of the two minutes without the database answered 99% in up to 25.5 s, and one normal run in up to 12.6 s: over the 5 s written here as bad. The disk
   was slow in the second, seen; in the first it is likely. All such moments fell on the version after, so 24 short runs in turns and the bytes written were
-  added to look for a link. None was found.
+  added to look for a link, and then 16 of two minutes. None was found.
 - `[finding]` The last position is within 50 ms with the computer free, and at 160 to 212 ms beside programs that take a core or two.
+
+**Task 7.** The commands were run on the full database, but `fill`, which was not run again, and the hour of measurements. Each part taken away at 5,000 a second, and 28 kills
+of each request to the database, ended well.
+
+- `[deviation]` The ten minutes of the target were run once more, with the final code: the README opens with them, and they were from before the last two Stages.
+
+**Task 8.** A review by an agent that did not write it found no way for a failed save to be taken for a saved one. Corrected after it:
+
+- `[finding]` The page left out a third very late run of the version after, which was in a file it quoted, and said that no link was found. It is there now, with
+  16 more loads and what they can and cannot say.
+- `[finding]` No test failed when an answer that says "not on the disk" was taken for a saved batch. `TestOnlyDuplicatesAreForgiven` does, seen for both writes.
+- `[finding]` The first minute without the database was refused by the script, and the page did not say so.
+- `[finding]` The README had the highest rate without the time of its answers, a time for the queue to be empty that was in no page, and memory read after the load as if it
+  were the most.
+- `[finding]` `load/durability.sh` asks through the driver, and not through the new command. The rule and the ADR say so; the counting test and the kills are what covers it.
 
 **Task 6.** Seen on a real package with a test that fails and one that ends the program: the version before named only the first.
 

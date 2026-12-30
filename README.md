@@ -1,33 +1,104 @@
 # position-ingest
 
-Vehicles send their position every few seconds. This takes them in over HTTP, holds them in a queue and
-saves them in batches, without falling behind and without losing what it has confirmed.
+50,000 vehicles send their position every 5 seconds: 10,000 a second. This takes them in over HTTP, holds them in a queue and
+saves them in batches, without falling behind and without losing what it has confirmed. Then it says where a vehicle is,
+and where it was.
 
-**Go · RabbitMQ · MongoDB**
+**Go · RabbitMQ · MongoDB · Docker Compose**
 
-Work in progress: stage 4 of 5. The plan, in Portuguese, is in [PROJETO.md](PROJETO.md).
+It is a study project: the vehicles are simulated and nothing is deployed. What it is about is measuring, and every number below
+says in which conditions it was taken.
 
+```mermaid
+flowchart LR
+  G[load generator] -- HTTP --> R[receiver]
+  R --> Q[(RabbitMQ)]
+  Q --> P[processor]
+  P --> M[(MongoDB)]
+  Q -. cannot be read .-> D[(dead letter queue)]
+  R -- reads --> M
 ```
-load generator ──HTTP──► receiver ──► RabbitMQ ──► processor ──► MongoDB
-                                          └─► dead letter queue
-```
 
-Each step confirms only after the next one has: the device gets `202` once the queue holds the packet, and
-the queue forgets it once MongoDB has it. A packet may be delivered twice or out of order; saving it again
-changes nothing.
+Each step confirms only after the next one has: a device gets `202` once the queue holds its packet on the disk, and the queue
+forgets it once MongoDB has it on the disk. A packet may be delivered twice or out of order; saving it again changes nothing.
 
 ## What it holds
 
-On one laptop, with Docker limited to 4 cores and 4 GB and the load generator inside it: **10,000 positions a second, one per
-packet, for ten minutes**, three times, with the same 50,000 vehicles and more than 50 million positions already stored. All 18
-million were accepted and none is missing. 99% were on the disk within 0.65 s of arriving, with 20 reads a second at the same time.
-The conditions, the charts and what this does not show are in [`docs/load/results.md`](docs/load/results.md).
+On one laptop: Intel i5-12450HX, 32 GB, one NVMe disk, Windows 11. Docker has **4 cores and 4 GB for everything**, the load generator
+included. One position per packet, and the database already full: from 50 to 200 million positions. The first five lines are of four runs of ten minutes: three on 2026-12-24, and one on
+2026-12-30 with the final code.
 
-A device that sends hours late is saved right, but slower: that part of the history is no longer in memory.
+| | Result | Conditions |
+|---|---|---|
+| Sustained | **10,000 positions a second for ten minutes**, all 24 million accepted, none missing | with 20 reads a second at the same time |
+| Answer to a device | 99% within 0.27 s | the same runs |
+| From arrival to the disk | 99% within 0.65 s | the same runs |
+| Last position of a vehicle | 99% within 46, 46, **53** and 32 ms; 50 was wanted | the same runs, asked 10 times a second |
+| One hour of a vehicle | 99% within 0.35 s | the same runs, asked 10 times a second |
+| Highest rate | some 19,000 a second | 30,000 asked, for 15 s. Half of the answers then take over 4 s: it is the limit, and not a rate to work at |
+| Memory | receiver 129 MiB, processor 30 MiB at most | of 256 each, in the last of those runs |
 
-**With and without the queue**, three runs of each: the queue costs about one core at that rate, and takes everything while the database
-is away for a minute. Without it, everything is refused for as long. What limits the rate is the processor: some 19,000 a second with the
-four cores in use. The numbers, and answers that took up to 42 s after that minute, are in [`docs/load/queue.md`](docs/load/queue.md).
+"None missing" is checked one by one: the generator keeps what was confirmed to it, and looks for each position in the database.
+The charts and the runs are in [`docs/load/results.md`](docs/load/results.md) and [`profile.md`](docs/load/profile.md).
+
+## What I wanted to find out
+
+**What is the queue worth?** The same system with and without it, with MongoDB stopped for a minute at 10,000 a second:
+
+| | With the queue | Without it |
+|---|---|---|
+| Refused in that minute | **0** | about 700,000, everything that came |
+| Its price on a normal day | about one core of the four | — |
+| Highest rate | some 19,000 a second | about 29,000, or more |
+
+The queue then holds some 700,000 packets, and is empty again one to three minutes after the database is back. [The measurements](docs/load/queue.md).
+
+**What limits it?** CPU: the four cores together, and no single part. With three cores the rate falls by 16%. On a route that saves nothing, the generator and
+the receiver do all the 30,000 that are asked.
+
+**What happens when a part dies?** Each part was stopped or killed under load, and MongoDB frozen too. With MongoDB or the processor away the devices notice nothing. With
+RabbitMQ away every one of them is told to come back later, and when the receiver dies the requests under way get no answer. Nothing confirmed was
+missing in the end, but getting there took a real loss: one kill of the database in five lost 48 confirmed positions. A
+MongoDB that runs alone, asked for the majority of the servers, answers before the write is on the disk. [The cause, with the
+lines of its source](docs/load/durability.md), and [each failure, measured](docs/load/failures.md).
+
+**One improvement, found with `pprof`.** The processor, the program that saves, spent 31% of its CPU time cleaning memory. Cleaning less often would hide it; the question
+was why there was so much to clean: 10 KB thrown away for each position. Half of it was the driver of MongoDB reading back each record it had just written, to
+return an identity nobody looked at. Sending the batch as one command does not go through that:
+
+| At 10,000 a second, four runs of each | Before | After |
+|---|---|---|
+| Memory thrown away per position | 10.3 KB | **4.8 KB** |
+| CPU of the processor, in cores | 0.31 to 0.34 | **0.24 to 0.25** |
+| Highest rate | 18,443 to 19,299 | 18,737 to 19,937: a tie |
+
+It is a fifth of one program, and some 3% of the whole, so the system does not get faster in a way I could measure. [The profile, and what was
+left out](docs/load/profile.md).
+
+## Decisions
+
+| Decision | Why | What it costs |
+|---|---|---|
+| The order of arrival does not matter ([ADR](docs/adr/1_1_0001-order-does-not-matter.md)) | the vehicle and the time of its device identify a position, and the last one is replaced only by a newer one. Any number of workers can read from one queue | something that depends on the sequence would need another design |
+| A queue with a limit, in RabbitMQ and not Kafka ([ADR](docs/adr/1_1_0002-bounded-quorum-queue.md)) | each position is used once, by one kind of consumer. A million messages are some 100 seconds; after that the device is told to come back later | nobody can read the past again from the queue |
+| The history is stored in the order minute, vehicle, moment, with no other index ([ADR](docs/adr/1_3_0001-the-history-is-kept-in-the-order-of-minute-vehicle-moment.md)) | what arrives now is written together. With the vehicle first, a full database saved from 843 to 10,396 a second, depending on how the disk was | an hour of a vehicle is 60 small ranges, and not one |
+| The processor holds messages only while the database works ([ADR](docs/adr/1_2_0002-hold-messages-only-while-the-database-works.md)) | the broker gives up on a message after 20 failed deliveries, and an absence of the database would use them up | a batch may be saved twice, which changes nothing |
+| MongoDB is asked for the disk, and not for a number of servers ([ADR](docs/adr/1_2_0003-ask-mongodb-only-for-the-disk.md)) | it is what "saved" has to mean here | one copy: a lost disk is lost data |
+
+All of them, with what was refused: [`docs/adr`](docs/adr/INDEX.md).
+
+## Known limits, and what I could not explain
+
+- **Some answers are very late: up to 42 s after a minute without the database**, and once 13 s on a normal day. Now and then the disk of this
+  computer gets slow for a minute or so: 8 ms or more to confirm a write in place of 1, and over 20 in part of it. Made slow on purpose, it made the answers
+  late, though not by as much. **Why it gets slow was not found**, nor whether the limit I put on the log of the broker makes it more frequent. Nothing is refused nor lost.
+- **The last position of a vehicle went over the 50 ms wanted in one run of four**, and beside other programs that take a core or two it is 160 to 212 ms. A slow disk did it
+  too, once: 98 ms. That it waits for a core is likely, and not proven.
+- **Minutes, not days.** At this rate a day is 864 million positions, over 100 GB by reckoning. Nothing here ran for more than ten minutes at a time.
+- **One computer.** The generator takes its share of the four cores, there is no real network in between, and there is one copy of the queue and of the
+  database. A program can die and nothing is lost; a disk cannot. A power cut was not tried.
+- **A device that sends hours late is saved right, and slower.** How much slower was not measured.
+- **The devices do not send again what was refused.** The generator counts it.
 
 ## Run it
 
@@ -35,11 +106,6 @@ Needs Docker.
 
 ```bash
 docker compose up -d --build
-```
-
-It is ready a few seconds later. Then, for the load:
-
-```bash
 docker compose run --rm loadgen -rate 10000 -duration 15s
 ```
 
@@ -47,52 +113,24 @@ Where a vehicle is, and where it was:
 
 ```bash
 curl "http://127.0.0.1:8090/v1/vehicles/v000001/position"
-curl "http://127.0.0.1:8090/v1/vehicles/v000001/positions?from=2026-12-24T12:00:00Z&to=2026-12-24T13:00:00Z"
+hour=$(date -u +%Y-%m-%dT%H)
+curl "http://127.0.0.1:8090/v1/vehicles/v000001/positions?from=$hour:00:00Z&to=$hour:59:59Z"
 ```
 
 An answer has at most 10,000 positions. When there is more, `next_from` says from what time to ask again.
 
-## Measure it
+| To | Command | |
+|---|---|---|
+| run every test | `docker compose run --rm test` | real services and the race detector. `go test ./...` is quicker, and skips what needs a database |
+| fill the database | `docker compose run --rm fill` | 50 million positions, several minutes |
+| measure the target | `sh load/measure.sh` | an hour, with the computer free. The other parts are asked for by name, as `sh load/measure.sh queue-1 direct-1` |
+| take each part away | `sh load/failures.sh 5000 60` | ends with an error if anything confirmed is missing |
+| kill the database while it writes | `sh load/durability.sh 120` | |
+| see where the processor spends its CPU time | `go tool pprof "http://127.0.0.1:8091/debug/pprof/profile?seconds=10"` | needs Go, during a load |
 
-```bash
-docker compose run --rm fill
-sh load/measure.sh
-```
+## How it was built
 
-The first gives each vehicle a past, 50 million positions in all. The second takes about an hour and needs the computer free. The
-comparison without the queue and the highest rate are asked for by name: `sh load/measure.sh queue-1 direct-1`.
-
-## Take a part away
-
-```bash
-sh load/failures.sh 5000 60
-```
-
-Stops, freezes and kills each part in the middle of the load, and ends with an error if anything confirmed is missing.
-What happened on one computer is in [`docs/load/failures.md`](docs/load/failures.md).
-
-## Kill the database while it writes
-
-```bash
-sh load/durability.sh 120
-```
-
-Compares two databases that differ only in what they are asked for: the disk, which is what this system does, or the majority
-of the servers, which on a lone MongoDB confirms too early. Why it matters is in
-[`docs/load/durability.md`](docs/load/durability.md).
-
-## Test it
-
-```bash
-docker compose run --rm test
-```
-
-Every test, against the real services and with the race detector. `go test ./...` is quicker and skips what needs a
-database.
-
-## How it is built
-
-With an AI coding agent, under the rules of [harness](https://github.com/zushw/harness): since stage 2, each stage has a plan
-approved before the code, and a review by an agent that did not write it. The decisions are in
-[`docs/adr`](docs/adr/INDEX.md), and what has to be true, with the test that proves it, in
-[`docs/business-rules`](docs/business-rules/00-INDEX.md).
+With an AI coding agent, under the rules of [harness](https://github.com/zushw/harness): since the second of its five stages, each one has a plan
+approved before the code, and a review by an agent that did not write it. What has to be true, with the test that proves it, is in
+[`docs/business-rules`](docs/business-rules/00-INDEX.md), and what escaped, with the check it left behind, in
+[`docs/dev/lessons-learned.md`](docs/dev/lessons-learned.md). The first plan, in Portuguese, is [PROJETO.md](PROJETO.md).
