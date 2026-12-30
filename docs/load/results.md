@@ -90,7 +90,8 @@ do again when a save fails.
 | Confirmed and missing | **0** | **0** | **0** |
 
 - The refusals are the memory limit of the broker, 850 MiB: its log has the alarm at the second in which they begin, in the three
-  runs. Those devices were told to try later. It is a subject of Stage 1.4.
+  runs. Those devices were told to try later. **Corrected in Stage 1.4**: the line that limited the broker's log had no effect, and
+  the same minute now refuses nothing ([`queue.md`](queue.md)).
 - A read asked meanwhile got `503` in 1.8 s.
 
 ## What this does not show

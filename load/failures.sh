@@ -9,13 +9,16 @@
 # that is killed comes back after 2 seconds, whatever the second argument.
 #
 # While the database is away (mongo-stop, mongo-freeze), a read of each kind has to be refused with 503 in under 2 s,
-# and every packet of the load has to be accepted.
+# and every packet of the load has to be accepted. With SAVE_DIRECTLY=true there is no queue to hold them: refusals are
+# expected. In both, the receiver has to answer in that time at least 95% of what was due: a generator that falls behind
+# keeps load back for later, when it is accepted.
 #
 # It needs the computer free: a control run comes first, and stops here when it is not. ANYWAY=1 goes on.
 set -eu
 # Git Bash on Windows rewrites what looks like a path, and /dev/tcp is not one of its own.
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
+. load/common.sh
 
 rate=${1:-5000}
 away=${2:-60}
@@ -27,7 +30,7 @@ now() { compose exec -T mongo date +%T.%1N || compose exec -T rabbitmq date +%T;
 # What docker says of its own work is dropped, and what the generator says is kept.
 # Three minutes more than the load lasts is time enough to catch up; after that something is stuck.
 load() {
-  timeout $(($1 + 180)) docker compose run --rm loadgen -rate "$rate" -duration "$1s" 2>&1 | grep -vE '^ *Container ' \
+  timeout $(($1 + 180)) docker compose run --rm --name $loader loadgen -rate "$rate" -duration "$1s" 2>&1 | grep -vE '^ *Container ' \
     || echo "FAILED    the load did not finish in $(($1 + 180)) s"
 }
 passed() { grep -q 'missing in the database: 0$' "$1" && grep -q '^set aside 0 ' "$1" && ! grep -q '^NOT VALID' "$1"; }
@@ -52,17 +55,26 @@ reads_refused() { # both reads get 503, in under 2 s
     echo "$answer" | awk '{exit !($1 == 503 && $2 < 2)}' || return 1
   done
 }
+# Packets the receiver has answered, accepted or not; nothing when it cannot be asked.
+answered() { curl -s -m 10 http://127.0.0.1:8090/metrics | awk '/^receiver_packets_total/ {n += $NF} END {if (NR) printf "%.0f", n}'; }
 report=$(mktemp)
-trap 'rm -f "$report"' EXIT
+loader=loadgen-$$
+away_now= # what brings back the part that is away
+# Also after a failure or an interruption: the part comes back and the load ends.
+trap 'docker rm -f $loader >/dev/null 2>&1 || true; [ -z "$away_now" ] || compose $away_now || true; rm -f "$report"' EXIT
+trap 'exit 130' INT TERM
 failed=
 
 echo "$rate positions a second, one per packet"
-compose up -d --build --wait >/dev/null
+up --build
 # Until a position goes all the way: the control must not measure the start.
 for _ in $(seq 60); do
   docker compose run --rm loadgen -rate 10 -duration 1s -vehicles 100 >"$report" 2>&1 && break
   sleep 1
 done
+
+which_database
+broker_limit || exit 1
 
 echo
 echo "== control: nothing goes away"
@@ -92,13 +104,20 @@ for scenario in "$@"; do
   sleep 10
   gone=$(now)
   echo "$gone $part goes away"
+  before=$(answered) || before=
+  since=$(date +%s.%N)
+  away_now="$bring $part"
   compose $take $part
   case $scenario in
   mongo-*) sleep 3 && { reads_refused || { echo "FAILED    a read with the database away" && failed="$failed $scenario"; }; } && sleep $((for > 3 ? for - 3 : 0)) ;;
   *) sleep "$for" ;;
   esac
   memory=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(compose ps -q) | awk '{sub(/-1$/, "", $1); sub(/^.*-/, "", $1); printf "%s %s  ", $1, $2}')
+  after_it=$(answered) || after_it=
+  during=$(awk -v a="$before" -v b="$after_it" -v s="$since" -v t="$(date +%s.%N)" -v r="$rate" \
+    'BEGIN {if (a != "" && b != "") printf "%.0f %.0f", b - a, r * (t - s)}')
   compose $bring $part
+  away_now=
   ready $part || failed="$failed $scenario"
   back=$(now)
   echo "$back $part takes connections again; the load goes on"
@@ -106,7 +125,14 @@ for scenario in "$@"; do
   cat "$report"
   echo "memory    $memory(at the end of the absence)"
   case $scenario in
-  mongo-*) grep -qE '^answers +map\[202:[0-9]+\]' "$report" || { echo "FAILED    a packet was not accepted with the database away" && failed="$failed $scenario"; } ;;
+  mongo-*)
+    [ "${SAVE_DIRECTLY:-}" = true ] || grep -qE '^answers +map\[202:[0-9]+\]' "$report" || { echo "FAILED    a packet was not accepted with the database away" && failed="$failed $scenario"; }
+    echo "absence   ${during% *} packets answered while the database was away, of ${during#* } due"
+    if [ -z "$during" ] || [ "${during% *}" -lt $((${during#* } * 95 / 100)) ]; then
+      echo "NOT VALID the generator fell behind its rate with the database away"
+      failed="$failed $scenario"
+    fi
+    ;;
   esac
   if ! passed "$report"; then
     echo "FAILED    something confirmed is missing or was set aside, or the check did not finish"

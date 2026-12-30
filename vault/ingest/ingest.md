@@ -1,6 +1,6 @@
 ---
 tags: [ingest]
-last_verified_commit: 626ece9
+last_verified_commit: 484597b
 ---
 
 # The path of a packet
@@ -15,6 +15,9 @@ last_verified_commit: 626ece9
 | 6. Acknowledge | `cmd/processor/work.go`, `consume` | step 5 |
 
 One message in the queue is one packet, with 1 to 100 positions.
+
+With `SAVE_DIRECTLY=true` the receiver does steps 4 and 5 by itself, in `cmd/receiver/direct.go`, and answers after them. It is off, and
+only for measuring: the queue stays (ADR 1.4.0001).
 
 ## How a position is kept, and read
 
@@ -42,10 +45,14 @@ The receiver starts and receives without the database; only the reads need it.
 | reads at once, and one read | 32; 1.8 s of the database, 5 s in all; 10,000 positions | `cmd/receiver/read.go` |
 | a stop | 5 s for all that is in hand, 9 s for the whole process | `cmd/processor/main.go`, `internal/stop/stop.go` |
 | memory | broker 1024 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
-| the broker's log in memory, and its alarm | 128 MiB, 850 MiB | `deploy/rabbitmq.conf` |
+| the broker's log in memory, and its alarm | 64 MiB, 850 MiB | `deploy/rabbitmq.conf` |
 
 ## What bites
 
+- The answer waits for the broker, and the broker for the disk. When the disk takes 20 ms to confirm in place of 1, about 5,000 a
+  second get in, and more channels to the broker change nothing (`docs/load/queue.md`).
+- A name that RabbitMQ no longer reads in its configuration is accepted without a word. The scripts of `load/` ask the running broker for
+  the value that matters.
 - Asked for a list of identities, or for the order, MongoDB 9.0 reads everything in between, or everything there is. Ask for one
   range for each minute, and sort in Go.
 - A database with the history of before ADR 1.3.0001 is refused at the start, and not touched.

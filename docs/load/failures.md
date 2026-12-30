@@ -52,7 +52,9 @@ Nothing was set aside in any of them.
 the broker reached its memory limit until it was below it again, by its own log. Those devices were told to try later.
 
 This is one run. With the database in a replica set, the day before, the queue was still growing two minutes after the
-return. With a full database it was measured in Stage 1.3; how it goes for longer is for Stage 1.4.
+return. With a full database it was measured in Stage 1.3. **The refusals had a cause of ours, corrected in Stage 1.4**: a line
+of the broker's configuration without effect. The same minute now refuses nothing ([`queue.md`](queue.md)). An absence longer than the
+queue holds was measured at 5,000 a second only, below.
 
 ## The queue full
 
