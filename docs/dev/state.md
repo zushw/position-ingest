@@ -13,7 +13,6 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Waiting for a human decision
 
-- One line of `CLAUDE.md`: `node --test tools/` does not run with Node 25; it is `node --test "tools/*.test.mjs"`.
 - Whether lessons L13, L14 and L15 become questions of the skills `stage-plan` and `docs-close-the-stage`.
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 

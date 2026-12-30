@@ -57,7 +57,7 @@ Go 1.27, RabbitMQ 4.4, MongoDB 9.0, all in Docker Compose.
 | measure | `docker compose run --rm loadgen -rate 10000 -duration 15s` | never from Windows: its port forwarding drops connections first |
 | documentation gate | `node tools/docs-check.mjs` | plain Node |
 | hooks test | `node tools/hooks-test.mjs` | plain Node |
-| the Go support of the hooks | `node --test tools/` | `tools/stacks/go.mjs` is this project's, not the harness's |
+| the Go support of the hooks | `node --test "tools/*.test.mjs"` | `tools/stacks/go.mjs` is this project's, not the harness's |
 
 This machine is shared: one heavy run at a time, at most 2 test processes, Docker capped at 4 GB and 4 cores. Do not
 raise the cap without asking. Stop the containers and Docker Desktop when done.
