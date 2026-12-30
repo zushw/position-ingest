@@ -2,11 +2,10 @@
 /**
  * go-junit — runs the Go suite and writes the JUnit report `tools/test-baseline.mjs` reads.
  *
- *   node tools/go-junit.mjs <report.xml>
+ *   node tools/go-junit.mjs <report.xml> <what go test receives, such as ./...>
  *
  * `go test` has no JUnit output, and the usual converter is a third-party program. This is the part
- * of it the gate needs: which case of which package failed. A package that does not build has no case
- * to fail, so it becomes one. The exit code is the suite's.
+ * of it the gate needs: which case of which package failed. The exit code is the suite's.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -26,20 +25,29 @@ export function toJUnit(lines) {
     } catch {
       continue; // what the go command says outside the stream
     }
-    if (!e.Package || !['pass', 'fail', 'skip'].includes(e.Action)) continue;
-    const pkg = packages.get(e.Package) ?? { cases: [], failed: false };
+    if (!e.Package || !['run', 'pass', 'fail', 'skip'].includes(e.Action)) continue;
+    const pkg = packages.get(e.Package) ?? { cases: new Map(), failed: false };
     packages.set(e.Package, pkg);
-    if (e.Test) pkg.cases.push({ name: e.Test, action: e.Action });
-    else pkg.failed = e.Action === 'fail';
+    if (!e.Test) {
+      pkg.failed = e.Action === 'fail';
+      continue;
+    }
+    const c = pkg.cases.get(e.Test) ?? {};
+    pkg.cases.set(e.Test, c);
+    c.running = e.Action === 'run';
+    // the same case may run more than once (`-count`, `-cpu`): one failure is enough
+    if (!c.running && c.result !== 'fail') c.result = e.Action;
   }
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n<testsuites>\n';
   for (const [name, { cases, failed }] of packages) {
-    if (failed && !cases.some((c) => c.action === 'fail')) cases.push({ name: '<the package did not build or died>', action: 'fail' });
-    if (!cases.length) continue;
+    // a case that ends the process never gets a result, and Go only fails its package
+    if (failed) for (const c of cases.values()) if (c.running) c.result = 'fail';
+    if (failed && ![...cases.values()].some((c) => c.result === 'fail')) cases.set('<the package did not build, or failed outside a case>', { result: 'fail' });
+    if (!cases.size) continue;
     xml += `  <testsuite name="${escapeXml(name)}">\n`;
-    for (const c of cases) {
-      const inside = { fail: '<failure/>', skip: '<skipped/>', pass: '' }[c.action];
-      xml += `    <testcase classname="${escapeXml(name)}" name="${escapeXml(c.name)}">${inside}</testcase>\n`;
+    for (const [test, { result }] of cases) {
+      const inside = { fail: '<failure/>', skip: '<skipped/>' }[result] ?? '';
+      xml += `    <testcase classname="${escapeXml(name)}" name="${escapeXml(test)}">${inside}</testcase>\n`;
     }
     xml += '  </testsuite>\n';
   }
@@ -47,13 +55,13 @@ export function toJUnit(lines) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const out = process.argv[2];
-  if (!out) {
-    console.error('usage: node tools/go-junit.mjs <report.xml>');
+  const [out, ...args] = process.argv.slice(2);
+  if (!args.length) {
+    console.error('usage: node tools/go-junit.mjs <report.xml> <what go test receives, such as ./...>');
     process.exit(2);
   }
-  // -count=1: a cached pass is not a run. -p 2: this machine is shared with other work.
-  const run = spawnSync('go', ['test', '-count=1', '-p', '2', '-json', './...'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  // -count=1: a cached pass is not a run
+  const run = spawnSync('go', ['test', '-count=1', '-json', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (run.error) {
     console.error(`could not run go: ${run.error.message}`);
     process.exit(2);

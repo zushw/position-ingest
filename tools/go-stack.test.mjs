@@ -1,4 +1,4 @@
-/** The Go support of the harness is this project's own code, so it has tests: `node --test tools/`. */
+/** The Go support of the harness is this project's own code, so it has tests: `node --test "tools/*.test.mjs"`. */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -39,7 +39,20 @@ test('the report names the failing case, and a package that does not build', () 
     ].map((e) => JSON.stringify(e)).concat('not json'),
   );
   assert.match(xml, /name="TestBad\/&quot;quoted&quot; &lt;case&gt;"><failure\/>/);
-  assert.match(xml, /classname="p\/b" name="&lt;the package did not build or died&gt;"><failure\/>/);
+  assert.match(xml, /classname="p\/b" name="&lt;the package did not build, or failed outside a case&gt;"><failure\/>/);
   assert.match(xml, /name="TestOk"><\/testcase>/);
   assert.doesNotMatch(xml, /p\/c/);
+});
+
+test('a case that ends the process is named, also when another of its package failed', () => {
+  const xml = toJUnit(
+    [
+      { Action: 'run', Package: 'p', Test: 'TestBad' },
+      { Action: 'fail', Package: 'p', Test: 'TestBad' },
+      { Action: 'run', Package: 'p', Test: 'TestExits' },
+      { Action: 'fail', Package: 'p' },
+    ].map((e) => JSON.stringify(e)),
+  );
+  assert.match(xml, /name="TestBad"><failure\/>/);
+  assert.match(xml, /name="TestExits"><failure\/>/);
 });

@@ -98,7 +98,7 @@
     ],
     "runner": {
       "format": "junit-xml",
-      "command": "node tools/go-junit.mjs {out}"
+      "command": "node tools/go-junit.mjs {out} -p 2 ./..."
     }
   },
   "architecture": {
