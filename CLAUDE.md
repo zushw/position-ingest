@@ -132,8 +132,8 @@ divergence between the two already has a name, it is a `DEFECT` rule, and it is 
   RabbitMQ; `cmd/processor` reads from it with the library itself. Nothing mechanical enforces it.
 - **A number needs its conditions.** Rate in positions **and** in packets, time, how full the database was, and the
   machine. A run of seconds chooses a target; it does not go in the README.
-- No deploy. The GitHub repository, `zushw/position-ingest`, is public. There is no branch protection, so
-  principle 10 is an agreement, held by the `pre-push` hook of this clone.
+- No deploy. The GitHub repository, `zushw/position-ingest`, is public. GitHub protects `main`: it takes only a
+  pull request with the three jobs of `tests.yml` green, from anybody. `develop` is not protected: there principle 10 is an agreement.
 - The owner has to be able to explain every decision: prefer the version that is easier to explain.
 - Everything here is simulated. No code, name or data from the owner's jobs enters.
 

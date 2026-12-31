@@ -2,9 +2,10 @@ name: Documentation freshness
 
 # Runs on pull requests, not on push: the goal is to catch stale documentation BEFORE it enters.
 #
-# ⚠️ KNOWN LIMIT, worth having written here: without branch protection a red job INFORMS and does
-# not prevent the merge, and a direct push to a branch does not pass through here at all. This
-# becomes a real gate the day protection is on.
+# ⚠️ KNOWN LIMIT, worth having written here: a red job here INFORMS and does not prevent the merge,
+# and a direct push to a branch does not pass through here at all. The protection of `main` does not
+# ask for this job, because it runs only when these paths change: asked for and not run, it would
+# hold a pull request for good.
 on:
   pull_request:
     paths:
