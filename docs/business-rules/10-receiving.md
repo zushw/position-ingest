@@ -17,5 +17,6 @@
 | BR-REC-09 | A position without both coordinates is refused, never saved at 0,0 | **LIVE** | `internal/position/position.go`, `UnmarshalJSON` | `unit` `cmd/receiver/main_test.go` ("TestBadPacketNeverReachesTheQueue") |
 | BR-REC-10 | A refused device is told to come back in a number of seconds drawn from 5 to 30, so that they do not come back together | **LIVE** | `cmd/receiver/main.go`, `receive` | `unit` `cmd/receiver/main_test.go` ("TestRefusedDevicesAreNotToldToComeBackTogether") |
 | BR-REC-11 | A broker that is busy is waited for; one that has been silent for 10 s is replaced | **LIVE** | `internal/queue/socket.go` | `int` `cmd/receiver/link_test.go` ("TestABusyBrokerIsNotTakenForADeadOne", "TestAStuckConnectionIsReplacedUnderLoad") · `unit` `internal/queue/socket_test.go` ("TestAWriteWaitsWhileTheBrokerSpeaks") |
+| BR-REC-12 | A position dated before 2020 is refused: it comes from a clock that was not set, and is not a late one. What is accepted can be read again at the other end of the queue | **LIVE** | `internal/position/position.go`, `Oldest` and `check` | `unit` `internal/position/position_test.go` ("TestAccept", "TestWhatIsAcceptedCanBeReadAgain") |
 
-Scoreboard of this file: **11 rules** — recount with `grep -c '^| BR-' docs/business-rules/10-receiving.md`.
+Scoreboard of this file: **12 rules** — recount with `grep -c '^| BR-' docs/business-rules/10-receiving.md`.

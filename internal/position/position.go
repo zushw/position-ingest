@@ -18,6 +18,10 @@ const (
 	maxVehicleID = 64
 )
 
+// Oldest is the first moment a position may have. A tracker that lost its clock says 1970, 1980 or, when the count of weeks of
+// the GPS starts again, some 20 years ago. None of them is when it was there.
+var Oldest = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // Position is one reading. RecordedAt comes from the device: with the vehicle, to the millisecond, it
 // identifies the reading, so the same one sent twice is recognised.
 type Position struct {
@@ -77,8 +81,8 @@ func (p Position) check() error {
 	switch {
 	case p.RecordedAt.IsZero():
 		return errors.New("recorded_at is required")
-	case p.RecordedAt.UTC().Year() < 1: // its time zone takes it out of what can be written
-		return errors.New("recorded_at is not a possible date")
+	case p.RecordedAt.Before(Oldest):
+		return errors.New("recorded_at is before 2020: the clock of the device was not set")
 	case p.Lat < -90 || p.Lat > 90:
 		return errors.New("lat must be between -90 and 90")
 	case p.Lon < -180 || p.Lon > 180:
