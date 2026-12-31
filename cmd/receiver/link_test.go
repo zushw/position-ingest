@@ -141,6 +141,7 @@ func TestAStuckConnectionIsReplacedUnderLoad(t *testing.T) {
 // Whoever closes an idle connection first may do it while a request is on its way, and that request gets no answer. The
 // side that sends has to be the first, so ours waits longer than any client is likely to.
 func TestAnIdleConnectionIsNotClosedInAHurry(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +162,29 @@ func TestAnIdleConnectionIsNotClosedInAHurry(t *testing.T) {
 	_ = conn.SetReadDeadline(time.Now().Add(readTimeout + time.Second))
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("idle for less than %s and got %v", readTimeout+time.Second, err)
+	}
+}
+
+// A device that stops in the middle of its packet would hold its connection, and what it takes of memory, for good.
+func TestAPacketThatNeverEndsLosesItsConnection(t *testing.T) {
+	t.Parallel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, listener, "amqp://127.0.0.1:1/", queue.Positions, 1, nil) }()
+	defer func() { stop(); <-served }()
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_, _ = io.WriteString(conn, "POST /v1/positions HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n{")
+	_ = conn.SetReadDeadline(time.Now().Add(readTimeout + 5*time.Second))
+	if _, err := io.Copy(io.Discard, conn); err != nil {
+		t.Errorf("still open %s after it stopped sending: %v", readTimeout+5*time.Second, err)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	dto "github.com/prometheus/client_model/go"
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/zushw/position-ingest/internal/brokertest"
@@ -454,6 +455,52 @@ func TestAStopWithManySlowBatchesInHandEndsOnTime(t *testing.T) {
 	case <-ended:
 	case <-time.After(stopGrace + 2*time.Second):
 		t.Fatalf("still there %s after the stop, %d batches later", stopGrace+2*time.Second, len(saving))
+	}
+}
+
+// What is in hand is held in memory, and is delivered again when the processor dies.
+func TestAWorkerHoldsNoMoreThanThePrefetch(t *testing.T) {
+	conn, q, _ := services(t)
+	publish(t, conn, q, 50)
+	saving := make(chan struct{}, 100)
+	slow := saverFunc(func(ctx context.Context, _ []position.Packet) error {
+		saving <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	ctx, stop := context.WithCancel(t.Context())
+	over, giveUp := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- work(ctx, over, conn, q, slow, settings{workers: 1, batch: 10, prefetch: 20, wait: 10 * time.Millisecond}, "worker")
+	}()
+	defer func() { stop(); giveUp(); <-done }()
+	<-saving
+	eventually(t, "20 of the 50 in hand", func() bool { return waiting(t, conn, q.Name) <= 30 })
+	time.Sleep(200 * time.Millisecond) // more would have come by now
+	if n := waiting(t, conn, q.Name); n != 30 {
+		t.Errorf("%d left in the queue, want 30", n)
+	}
+}
+
+// The time from the receiver to the disk, which the README gives, is this count.
+func TestTheDelayOfEachPacketIsCounted(t *testing.T) {
+	read := func() (packets uint64, seconds float64) {
+		var m dto.Metric
+		if err := delay.Write(&m); err != nil {
+			t.Fatal(err)
+		}
+		return m.GetHistogram().GetSampleCount(), m.GetHistogram().GetSampleSum()
+	}
+	packets, seconds := read()
+	at := time.Now().Add(-10 * time.Second)
+	nothing := saverFunc(func(context.Context, []position.Packet) error { return nil })
+	if err := save(t.Context(), nothing, []position.Packet{{ReceivedAt: at}, {ReceivedAt: at}}); err != nil {
+		t.Fatal(err)
+	}
+	nowPackets, nowSeconds := read()
+	if nowPackets-packets != 2 || nowSeconds-seconds < 20 || nowSeconds-seconds > 30 {
+		t.Errorf("%d packets and %.1f s counted, want 2 and some 20", nowPackets-packets, nowSeconds-seconds)
 	}
 }
 

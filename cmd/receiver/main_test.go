@@ -84,6 +84,7 @@ func TestBadPacketNeverReachesTheQueue(t *testing.T) {
 		"not json":            "{",
 		"no positions":        `{"vehicle_id":"v1"}`,
 		"too big":             `{"vehicle_id":"` + strings.Repeat("v", maxBody) + `"}`,
+		"valid, and too big":  valid() + strings.Repeat(" ", maxBody),
 		"no coordinates":      `{"vehicle_id":"v1","positions":[{"recorded_at":"` + now + `"}]}`,
 		"misnamed coordinate": `{"vehicle_id":"v1","positions":[{"recorded_at":"` + now + `","lat":1,"longitude":2}]}`,
 		"two packets":         valid() + valid(),
@@ -126,4 +127,11 @@ func TestTheReceiverStartsWithoutADatabase(t *testing.T) {
 		}
 	}
 	t.Error("not receiving 5 s after the start")
+}
+
+func TestTheAnswersAreCounted(t *testing.T) {
+	post(&fakeQueue{}, valid())
+	if status, body := get(t, nil, "/metrics"); status != http.StatusOK || !strings.Contains(body, `receiver_packets_total{answer="Accepted"}`) {
+		t.Errorf("%d, and no count of what was accepted", status)
+	}
 }
