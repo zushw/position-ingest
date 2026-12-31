@@ -21,4 +21,5 @@ Which tests keep a change in one part from breaking another. The names of the ca
 ## Kinds
 
 `unit` runs anywhere with `go test ./...`. `int`, `conc` and `worker` need the services, and run with
-`docker compose run --rm test`, which also turns the race detector on. Nothing runs the Go suite in CI yet.
+`docker compose run --rm test`, which also turns the race detector on. GitHub runs that same
+command on every pull request and on every change of `develop` (`.github/workflows/tests.yml`).
