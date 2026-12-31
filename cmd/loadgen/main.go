@@ -152,7 +152,10 @@ func measure() bool {
 	}
 	reportProcessor(before, scrape(*metrics))
 
-	lost, others, err := compare(sent, storedKeys(ctx, db, from, to))
+	lost, others, err := compareForGood(func() (int, int, error) { return compare(sent, storedKeys(ctx, db, from, to)) }, func() error {
+		_, err := waitUntilSaved(ctx, db, from, to, len(sent)+1)
+		return err
+	})
 	if err != nil {
 		log.Fatal(err)
 	}

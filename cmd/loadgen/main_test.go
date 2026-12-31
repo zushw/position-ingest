@@ -206,3 +206,20 @@ func TestAClockThatJumpedIsSaid(t *testing.T) {
 		t.Errorf("jump = %s, want -5s", got)
 	}
 }
+
+// Four parts killed at once: in 2 runs of 40 positions were called missing that were still in the queue. As many had been saved
+// without their answers arriving, and stood for them in the count.
+func TestWhatIsStillInTheQueueIsNotCalledLost(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		late, lost int
+	}{{"late", 4, 0}, {"late and lost", 4, 1}, {"nothing missing", 0, 0}} {
+		inTheQueue, waits := tt.late, 0
+		lost, _, err := compareForGood(
+			func() (int, int, error) { return inTheQueue + tt.lost, 0, nil },
+			func() error { inTheQueue, waits = 0, waits+1; return nil })
+		if err != nil || lost != tt.lost || (tt.late > 0) != (waits > 0) {
+			t.Errorf("%s: %d lost after %d waits (%v), want %d", tt.name, lost, waits, err, tt.lost)
+		}
+	}
+}

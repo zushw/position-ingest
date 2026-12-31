@@ -110,6 +110,19 @@ func compare(sent []key, stored iter.Seq2[key, error]) (lost, others int, err er
 	return lost, others, nil
 }
 
+// compareForGood calls a position lost only when nothing more is being saved. A position that was saved and whose answer never
+// came, as when the receiver dies, counts for waitUntilSaved in the place of a confirmed one that is still in the queue.
+func compareForGood(compare func() (lost, others int, err error), untilNothingNew func() error) (lost, others int, err error) {
+	lost, others, err = compare()
+	if err != nil || lost == 0 {
+		return lost, others, err
+	}
+	if err := untilNothingNew(); err != nil {
+		return 0, 0, err
+	}
+	return compare()
+}
+
 // waitUntilSaved returns when the database has as many positions as were confirmed, or stops getting more. It asks
 // the database and not the processor, whose counters start again when it does.
 func waitUntilSaved(ctx context.Context, db *store.Store, from, to time.Time, want int) (time.Duration, error) {

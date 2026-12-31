@@ -56,6 +56,25 @@ return. With a full database it was measured in Stage 1.3. **The refusals had a 
 of the broker's configuration without effect. The same minute now refuses nothing ([`queue.md`](queue.md)). An absence longer than the
 queue holds was measured at 5,000 a second only, below.
 
+## Two or more at the same moment
+
+Measured on 2026-12-31, commit `3a80a7f`: killed together with `docker kill -s KILL`, 1 to 9 s into a load of 3,000 positions a second, and started again 1 or
+2 s later. An almost empty database.
+
+| Killed together | Rounds | Confirmed and missing |
+|---|---|---|
+| MongoDB and RabbitMQ | 5 | **0** of some 27,000 each |
+| RabbitMQ and the processor | 5 | **0** |
+| MongoDB and the processor | 5 | **0** of 54,000 each: nothing refused |
+| receiver and RabbitMQ | 5 | **0** |
+| all four | 20 | **0** of some 25,000 each, once everything was saved |
+
+Two of the last twenty first said that 4 and 16 positions were missing. The second was looked at again: 2 s later none was, and they had been in the queue. The generator
+stopped waiting when the database had as many positions as were confirmed, and some of those were saved without their answers arriving. The first had the
+same signs and could not be looked at again. The generator now waits until nothing more is saved before it calls a position lost.
+
+No loss in 40 rounds rules out one that shows in one round of ten, and not one in a hundred.
+
 ## The queue full
 
 MongoDB stopped for 229 s at 5,000 a second, until the queue held its million messages.
