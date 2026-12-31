@@ -43,11 +43,11 @@ The receiver starts and receives without the database; only the reads need it.
 | silence of the broker before it is replaced | 10 s | `internal/queue/socket.go` |
 | messages waiting for the broker at once | 10,000 | `internal/queue/queue.go` |
 | an idle connection of a device | 2 minutes | `cmd/receiver/main.go` |
-| connections of devices | none of ours: 256 MiB hold some 10,000, and then the receiver ends for memory | `docs/growth.md` |
+| connections of devices | 50,000 (`MAX_CONNECTIONS`); the next gets `503` and is closed, but for `/metrics` | `cmd/receiver/connections.go` |
 | the time of a position | from 2020 to 2 minutes ahead of now | `internal/position/position.go` |
 | reads at once, and one read | 32; 1.8 s of the database, 5 s in all; 10,000 positions | `cmd/receiver/read.go` |
 | a stop | 5 s for all that is in hand, 9 s for the whole process | `cmd/processor/main.go`, `internal/stop/stop.go` |
-| memory | broker 1024 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
+| memory | broker 1024 MiB, database 1536 MiB, receiver 1400 MiB for its connections, processor 256 MiB | `compose.yaml` |
 | the broker's log in memory, and its alarm | 64 MiB, 850 MiB | `deploy/rabbitmq.conf` |
 
 ## What bites

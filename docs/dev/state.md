@@ -4,7 +4,7 @@
 
 ## In flight
 
-The branch `fix/before-going-public`: what a review of the whole repository found, before it becomes public. Step 1 is done, and there is no next
+The branch `fix/before-going-public`, on GitHub and not in `develop`: what a review of the whole repository found, before it becomes public. Step 1 is done, and there is no next
 Step yet.
 
 ## Deploy obligations
@@ -14,8 +14,6 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 ## Waiting for a human decision
 
 - Whether lessons L13, L14 and L15 become questions of the skills `stage-plan` and `docs-close-the-stage`.
-- Whether the receiver gets a limit of connections, and more memory. With one for each vehicle, 256 MB hold some 10,000 of the 50,000 (`../growth.md`).
-- Whether a good message in the dead letter queue should be noticed by somebody, and not only be possible to give back (`../growth.md`).
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 
 ## Uncorrected findings

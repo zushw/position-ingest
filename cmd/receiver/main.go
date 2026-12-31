@@ -12,10 +12,8 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math/rand/v2"
 	"net"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -38,7 +36,7 @@ const (
 )
 
 var answers = promauto.NewCounterVec(prometheus.CounterOpts{
-	Name: "receiver_packets_total", Help: "Packets by answer.",
+	Name: "receiver_packets_total", Help: "Packets by answer, with whoever came when there were too many connections.",
 }, []string{"answer"})
 
 type publisher interface {
@@ -92,6 +90,10 @@ func serve(ctx context.Context, listener net.Listener, url string, q queue.Queue
 
 // serveThrough answers on listener and hands the packets to pub, which keep holds ready.
 func serveThrough(ctx context.Context, listener net.Listener, pub publisher, keep func(context.Context), db history) error {
+	connections := config.Int("MAX_CONNECTIONS", 50_000)
+	if connections < 1 {
+		return fmt.Errorf("MAX_CONNECTIONS is %d, need at least 1", connections)
+	}
 	// keep outlives the signal to stop: requests already here still wait for their answer.
 	keepCtx, letGo := context.WithCancel(context.WithoutCancel(ctx))
 	defer letGo()
@@ -102,6 +104,7 @@ func serveThrough(ctx context.Context, listener net.Listener, pub publisher, kee
 	}()
 
 	srv := &http.Server{Handler: routes(pub, db), ReadTimeout: readTimeout, IdleTimeout: idleTimeout}
+	limitConnections(srv, connections)
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(listener) }()
@@ -143,9 +146,7 @@ func receive(pub publisher) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), confirmTimeout)
 		defer cancel()
 		if err := pub.Publish(ctx, body); err != nil {
-			// Drawn, so that 50,000 devices refused together do not come back in the same second.
-			w.Header().Set("Retry-After", strconv.Itoa(minRetry+rand.IntN(maxRetry-minRetry+1)))
-			reply(w, http.StatusServiceUnavailable, "try again later")
+			askToComeBack(w)
 			return
 		}
 		reply(w, http.StatusAccepted, "")

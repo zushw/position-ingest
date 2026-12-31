@@ -35,6 +35,7 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 | `internal/store` | everything that is asked of MongoDB |
 | `internal/retry`, `internal/stop` | insisting without hammering, and ending on time |
 | `load/failures.sh` | takes each part away under load and says whether anything was lost |
+| `load/connections` | plays vehicles with a connection each |
 | `load/fill`, `load/measure.sh` | give each vehicle a past, and measure with it: the target, the system without the queue, and the highest rate |
 
 ## 4. What it is not, yet

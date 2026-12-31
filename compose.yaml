@@ -1,4 +1,5 @@
-# Everything here fits in the 4 GiB given to Docker on the machine where the numbers are taken.
+# Made for the 4 GiB given to Docker on the machine where the numbers are taken. The limits add up to a little more, and are not all reached at
+# once: 50,000 connections, the queue filling and the database take some 3 GiB by reckoning.
 # The credentials are for this machine only: every port is bound to the loopback address.
 name: position-ingest
 
@@ -46,10 +47,12 @@ services:
     build: .
     image: position-ingest
     command: receiver
-    mem_limit: 256m # some 10,000 connections: 20 to 30 KB each (docs/growth.md)
+    mem_limit: 1400m # for MAX_CONNECTIONS, at 20 to 30 KB each (docs/growth.md). With 2,048 it takes some 130 MB
     restart: on-failure
     environment:
       <<: *env
+      GOMEMLIMIT: 1250MiB
+      MAX_CONNECTIONS: ${MAX_CONNECTIONS:-50000} # who comes after is told to try later
       SAVE_DIRECTLY: ${SAVE_DIRECTLY:-false} # without the queue, only to be measured
       PUBLISH_CHANNELS: ${PUBLISH_CHANNELS:-8}
     ports: ["127.0.0.1:8090:8080"]

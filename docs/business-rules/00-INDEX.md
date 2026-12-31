@@ -31,10 +31,10 @@ Kinds of test: `unit` · `int` (real services) · `contract` (HTTP) · `worker` 
 
 ## 2. Scoreboard
 
-**32 rules** in total — recount with `grep -c '^| BR-' docs/business-rules/[1-8]*.md`.
+**33 rules** in total — recount with `grep -c '^| BR-' docs/business-rules/[1-8]*.md`.
 
 | File | Rules |
 |---|---|
-| `10-receiving.md` | 12 |
+| `10-receiving.md` | 13 |
 | `20-saving.md` | 11 |
 | `30-reading.md` | 9 |

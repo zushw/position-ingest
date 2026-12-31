@@ -6,24 +6,36 @@ updated_at: 2026-12-31
 # How this grows
 
 What would have to change with more vehicles, more positions, more time and more computers. What has a number was measured on 2026-12-31 on the
-laptop of [`results.md`](load/results.md), Docker with 4 cores and 4 GB, with an **almost empty database** and one or two runs of 15 to 50 s: it
+laptop of [`results.md`](load/results.md), Docker with 4 cores and 4 GB, with an **almost empty database** and one or two runs of 12 to 50 s: it
 says what gives way first, and is not a target held for ten minutes. What has none is said to be a reckoning.
 
 ## A connection for each vehicle
 
 The load generator plays 50,000 vehicles over **2,048 connections**. Real ones have one each, and keep it: they send every 5 s, and an idle connection lives for 2 minutes.
-So another program opened one for each vehicle, sending every 5 s:
+`load/connections` opens one for each vehicle, sending every 5 s:
 
-| Connections | Memory allowed to the receiver | What happened |
+| Vehicles, a connection each | Memory allowed to the receiver | What happened |
 |---|---|---|
-| 10,000 | 256 MB, as it is | 215 MB, and 2.5 to 2.8 cores: Go cleaned its memory 517 times in some 10 s, for having no room |
+| 10,000 | 256 MB, as it was | 215 MB, and 2.5 to 2.8 cores: Go cleaned its memory 517 times in some 10 s, for having no room |
 | 10,000 | 1,600 MB | 277 MB, 0.2 of a core, cleaned once in the same time |
-| on the way to 20,000 | 256 MB, as it is | ended for memory just above 10,000, started again, and ended again |
-| **50,000** | 1,800 MB | **10,000 a second, none refused**, 99% of the answers under 340 ms; 1.5 GB, one core |
-| a new one for each packet | 256 MB, as it is | 37 MB. 108,743 packets in 20 s and none refused; then the table of connections of Docker's Linux was full, 65,536, and that is its limit and not the receiver's |
+| on the way to 20,000 | 256 MB, as it was | ended for memory just above 10,000, started again, and ended again |
+| **50,000** | **1,400 MB, as it is now** | **10,000 a second, none refused**, 99% of the answers under 158 ms; 1.23 GB, 0.7 of a core |
+| **55,000**, two runs | 1,400 MB, as it is now | 50,000 are served as before, 99% under 255 and 390 ms. The others are told to come back later. 1.23 GB |
+| 50,000, a new connection for each packet | 256 MB, as it was | 37 MB. 108,743 packets in 20 s and none refused; then the table of connections of Docker's Linux was full, 65,536, and that is its limit and not the receiver's |
 
-A connection costs 20 to 30 KB, whether or not it is saying something. **What changes:** memory, some 1.5 GB for each 50,000 vehicles, or a proxy in front that holds the connections and
-passes the packets on over a few. The 256 MB of `compose.yaml` are for 10,000 connections at most.
+A connection costs 20 to 30 KB, whether or not it is saying something. **So there is a limit, `MAX_CONNECTIONS`, of 50,000**, and memory for them. Without it one too many ended the process,
+and with it all the others. Who comes after gets `503` and a time to come back, and is closed. The metrics can still be read then.
+
+The first plan wanted each service under 256 MB. That holds for the load it was measured with, where the receiver takes some 130, and not for a connection for each vehicle. The other way is a
+proxy in front that holds the connections and passes the packets on over a few. The limit counts connections: whoever opens tens of thousands in ten seconds and says
+nothing still takes memory, until the time to read ends.
+
+With 2,048 connections the change makes no difference: 12 s at 10,000 a second, in turns, 99% of the answers under 579, 325 and 259 ms before, and 179, 349 and 238 after.
+
+```bash
+docker compose up -d --build --wait
+docker run --rm --network container:position-ingest-receiver-1 --entrypoint connections position-ingest -vehicles 50000
+```
 
 ## 100,000 positions a second
 
