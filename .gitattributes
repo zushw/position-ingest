@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# The harness is not this project's code: GitHub leaves it out of the languages it shows.
+/tools/** linguist-vendored
+/.githooks/** linguist-vendored
