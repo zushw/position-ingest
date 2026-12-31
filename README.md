@@ -106,7 +106,7 @@ All of them, with what was refused: [`docs/adr`](docs/adr/INDEX.md).
 Needs Docker.
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 docker compose run --rm loadgen -rate 10000 -duration 15s
 ```
 

@@ -122,7 +122,7 @@ confirmed was missing in any.
 ## Again
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 docker compose run --rm fill        # 50 million positions, several minutes
 sh load/measure.sh                  # an hour, or one part: sh load/measure.sh target-1
 ```

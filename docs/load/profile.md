@@ -155,7 +155,7 @@ Joining the writes of the receiver to the broker, 10% of its time, made no diffe
 ## Again
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 docker compose run --rm loadgen -rate 10000 -duration 60s &
 go tool pprof -top "http://127.0.0.1:8091/debug/pprof/profile?seconds=20"                   # its time
 go tool pprof -top -sample_index=alloc_space "http://127.0.0.1:8091/debug/pprof/allocs"    # what it throws away

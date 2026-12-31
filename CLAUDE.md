@@ -53,7 +53,7 @@ Go 1.27, RabbitMQ 4.4, MongoDB 9.0, all in Docker Compose.
 | full suite | `docker compose run --rm test` | real services and the race detector; a Stage closes on this one |
 | suite gate by name | `node tools/test-baseline.mjs` | compares failures with `test-baseline.json` |
 | vet and format | `go vet ./...`, `gofmt -d .` | the hooks run both |
-| run | `docker compose up -d --build` | receiver on 8090, processor metrics on 8091, broker panel on 15672 |
+| run | `docker compose up -d --build --wait` | receiver on 8090, processor metrics on 8091, broker panel on 15672 |
 | measure | `docker compose run --rm loadgen -rate 10000 -duration 15s` | never from Windows: its port forwarding drops connections first |
 | documentation gate | `node tools/docs-check.mjs` | plain Node |
 | hooks test | `node tools/hooks-test.mjs` | plain Node |
