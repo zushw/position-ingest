@@ -96,7 +96,7 @@ MongoDB stopped for 229 s at 5,000 a second, until the queue held its million me
 
 ## What this does not prove
 
-- **A power cut.** `kill -9` ends a program, and the system still writes what it had been given. There is one copy of each
-  part, so a lost disk is lost data.
+- **A power cut.** `kill -9` ends a program, and the system still writes what it had been given. That both the broker and the database wait for the disk before they
+  confirm was counted ([`durability.md`](durability.md)). There is one copy of each part, so a lost disk is lost data.
 - **That devices send again.** The generator counts what was refused and does not repeat it.
 - **Speed.** The runs last a few minutes. Ten minutes at a fixed rate are in [`results.md`](results.md).

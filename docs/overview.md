@@ -41,7 +41,7 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 
 - The four cores are what limits it, at some 19,000 positions a second ([`queue.md`](load/queue.md)). Stage 1.5 took a fifth of the CPU
   of the program that saves, which is some 3% of the whole: the highest rate is the same ([`profile.md`](load/profile.md)).
-- Nothing was measured for longer than ten minutes.
+- Nothing was measured for longer than ten minutes. What gives way first with more of everything is in [`growth.md`](growth.md).
 
 Out of scope for good: maps, screens, login, routing, cloud, Kubernetes, several copies of the broker or the
 database.

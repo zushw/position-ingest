@@ -1,11 +1,11 @@
-# State — updated on 2026-12-30
+# State — updated on 2026-12-31
 
 > **Rule of this file: state is REPLACED, never appended.** What happened lives in the `git log`.
 
 ## In flight
 
-Nothing. Stage 1.5 is in `develop`, and with it Step 1 is done. The program that saves uses a fifth less CPU, and the README is the
-final one. Stages 1.1 to 1.4 were there already. There is no next Step yet.
+The branch `fix/before-going-public`: what a review of the whole repository found, before it becomes public. Step 1 is done, and there is no next
+Step yet.
 
 ## Deploy obligations
 
@@ -14,6 +14,8 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 ## Waiting for a human decision
 
 - Whether lessons L13, L14 and L15 become questions of the skills `stage-plan` and `docs-close-the-stage`.
+- Whether the receiver gets a limit of connections, and more memory. With one for each vehicle, 256 MB hold some 10,000 of the 50,000 (`../growth.md`).
+- Whether a good message in the dead letter queue should be noticed by somebody, and not only be possible to give back (`../growth.md`).
 - Making the GitHub repository public. It is private, and holds `develop`; `main` was not sent.
 
 ## Uncorrected findings
@@ -39,6 +41,7 @@ None pending: nothing is deployed. One fact for every version is in `deploy-requ
 
 ## Pointers
 
+- how this grows: `../growth.md`
 - the roadmap: `../roadmap.md`
 - the lessons: `lessons-learned.md`
 - the target, measured: `../load/results.md`

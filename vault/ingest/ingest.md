@@ -43,6 +43,8 @@ The receiver starts and receives without the database; only the reads need it.
 | silence of the broker before it is replaced | 10 s | `internal/queue/socket.go` |
 | messages waiting for the broker at once | 10,000 | `internal/queue/queue.go` |
 | an idle connection of a device | 2 minutes | `cmd/receiver/main.go` |
+| connections of devices | none of ours: 256 MiB hold some 10,000, and then the receiver ends for memory | `docs/growth.md` |
+| the time of a position | from 2020 to 2 minutes ahead of now | `internal/position/position.go` |
 | reads at once, and one read | 32; 1.8 s of the database, 5 s in all; 10,000 positions | `cmd/receiver/read.go` |
 | a stop | 5 s for all that is in hand, 9 s for the whole process | `cmd/processor/main.go`, `internal/stop/stop.go` |
 | memory | broker 1024 MiB, database 1536 MiB, each service 256 MiB | `compose.yaml` |
@@ -70,6 +72,7 @@ The receiver starts and receives without the database; only the reads need it.
 - When the queue does not answer in 250 ms the broker reports zero messages, not an error.
 - On one channel, closing while cancelling hangs for good: each takes the broker's answer to the other. `consume` cancels
   once, and closes after.
+- A broker or a database that dies is started again by Docker; one that is stopped or killed through Docker is not, which is what the scripts of `load/` need.
 - Deleting the queue loses what is inside it, confirmed or not. To change its limit: stop the receiver, let it
   empty, then delete.
 - A lost connection ends the session, not the process: `queue.Keep` builds another one from nothing (ADR 1.2.0001).
