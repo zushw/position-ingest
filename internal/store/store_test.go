@@ -630,3 +630,27 @@ func TestWhatWasFoundIsKeptWhenTheTimeEnds(t *testing.T) {
 		}
 	}
 }
+
+// The one case in which the order counts: a vehicle in two places in the same millisecond. The first to arrive stays, in both places
+// that keep it.
+func TestOfTwoPlacesInTheSameMomentTheFirstStays(t *testing.T) {
+	s := open(t)
+	at := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	for vehicle, lats := range map[string][]float64{"north first": {10, -10}, "south first": {-10, 10}} {
+		for _, lat := range lats {
+			p := packetAt(vehicle, at)
+			p.Positions[0].Lat = lat
+			if err := s.Save(t.Context(), []position.Packet{p}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		last, _, err := s.Last(t.Context(), vehicle)
+		if err != nil || last.Lat != lats[0] {
+			t.Errorf("%s: the last position is at %v (%v)", vehicle, last.Lat, err)
+		}
+		found, _, err := s.Between(t.Context(), vehicle, at, at.Add(time.Second), 10, time.Minute)
+		if err != nil || len(found) != 1 || found[0].Lat != lats[0] {
+			t.Errorf("%s: the history has %v (%v)", vehicle, found, err)
+		}
+	}
+}
