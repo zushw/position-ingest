@@ -45,7 +45,7 @@ func measure() bool {
 	per := flag.Int("per-packet", 1, "positions per packet")
 	vehicles := flag.Int("vehicles", 50000, "vehicles taking turns")
 	duration := flag.Duration("duration", 30*time.Second, "how long to send")
-	conns := flag.Int("conns", 2048, "connections; too few and the test measures them, not the system")
+	conns := flag.Int("conns", 2048, "connections, shared by all the vehicles; too few and the test measures them, not the system. For one each: load/connections")
 	readRate := flag.Float64("reads", 0, "reads per second during the load: in turns a last position and one hour of a vehicle")
 	readsFrom := flag.String("reads-from", "", "the hours read are after this time (RFC 3339); by default, an hour before the start")
 	readsTo := flag.String("reads-to", "", "the hours read are before this time (RFC 3339); by default, the start")
@@ -152,7 +152,10 @@ func measure() bool {
 	}
 	reportProcessor(before, scrape(*metrics))
 
-	lost, others, err := compare(sent, storedKeys(ctx, db, from, to))
+	lost, others, err := compareForGood(func() (int, int, error) { return compare(sent, storedKeys(ctx, db, from, to)) }, func() error {
+		_, err := waitUntilSaved(ctx, db, from, to, len(sent)+1)
+		return err
+	})
 	if err != nil {
 		log.Fatal(err)
 	}

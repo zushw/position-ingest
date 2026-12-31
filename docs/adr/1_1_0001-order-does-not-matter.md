@@ -14,6 +14,10 @@ superseded_by:
 > is still the vehicle and the device's time, and it is now the order in which the history is stored:
 > [1.3.0001](1_3_0001-the-history-is-kept-in-the-order-of-minute-vehicle-moment.md). The decision itself stands.
 
+> **Erratum, 2026-12-31:** one case does depend on the order. Of two different positions of the same vehicle in the same millisecond, the
+> first to arrive stays, in the history and as the last one. A vehicle is in one place at a time, so one of the two is wrong and nothing
+> here can tell which.
+
 ## Context
 
 Messages arrive repeated and out of order: a phone sends again when it gets no answer, a vehicle leaves a tunnel

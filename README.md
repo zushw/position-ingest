@@ -36,7 +36,7 @@ included. One position per packet, and the database already full: from 50 to 200
 | Last position of a vehicle | 99% within 46, 46, **53** and 32 ms; 50 was wanted | the same runs, asked 10 times a second |
 | One hour of a vehicle | 99% within 0.35 s | the same runs, asked 10 times a second |
 | Highest rate | some 19,000 a second | 30,000 asked, for 15 s. Half of the answers then take over 4 s: it is the limit, and not a rate to work at |
-| Memory | receiver 129 MiB, processor 30 MiB at most | of 256 each, in the last of those runs |
+| Memory | receiver 129 MiB, processor 30 MiB at most | in the last of those runs, with 2,048 connections |
 
 "None missing" is checked one by one: the generator keeps what was confirmed to it, and looks for each position in the database.
 The charts and the runs are in [`docs/load/results.md`](docs/load/results.md) and [`profile.md`](docs/load/profile.md).
@@ -85,19 +85,25 @@ left out](docs/load/profile.md).
 | The processor holds messages only while the database works ([ADR](docs/adr/1_2_0002-hold-messages-only-while-the-database-works.md)) | the broker gives up on a message after 20 failed deliveries, and an absence of the database would use them up | a batch may be saved twice, which changes nothing |
 | MongoDB is asked for the disk, and not for a number of servers ([ADR](docs/adr/1_2_0003-ask-mongodb-only-for-the-disk.md)) | it is what "saved" has to mean here | one copy: a lost disk is lost data |
 
-All of them, with what was refused: [`docs/adr`](docs/adr/INDEX.md).
+All of them, with what was refused: [`docs/adr`](docs/adr/INDEX.md). What would change with more vehicles, more computers and more time, with what was tried of
+it: [how this grows](docs/growth.md).
 
 ## Known limits, and what I could not explain
 
-- **Some answers are very late: up to 42 s after a minute without the database**, and once 13 s on a normal day. **It is the disk of this
-  laptop, and not the system**: it goes from 1 ms to confirm a write to 10 or 30, for some seconds at a time, and does it with this project stopped, written to from outside Docker.
+- **Some answers are very late: up to 42 s after a minute without the database**, and once 13 s on a normal day. **The disk of this laptop does not
+  always bear the way a queue and a database write together**: it goes from 1 ms to confirm a write to 10 or 30, for some seconds at a time. Small programs that write that way, with this
+  project stopped, bring it in a third of the seconds; writing only at the end of one file, in almost none.
   With the disk made slow by another program, half of the answers took 8 to 13 s; with the queue in memory and the rest the same, 7 ms
-  ([the tests](docs/load/queue.md#it-is-the-disk-and-not-the-system)). What the disk does inside in that time cannot be seen from here. Nothing is refused nor lost.
+  ([the tests](docs/load/queue.md#the-disk-and-this-way-of-writing)). What the disk does inside in that time cannot be seen from here. Nothing is refused nor lost.
 - **The last position of a vehicle went over the 50 ms wanted in one run of four**, and beside other programs that take a core or two it is 160 to 212 ms. A slow disk did it
   too, once: 98 ms. That it waits for a core is likely, and not proven.
 - **Minutes, not days.** At this rate a day is 864 million positions, over 100 GB by reckoning. Nothing here ran for more than ten minutes at a time.
 - **One computer.** The generator takes its share of the four cores, there is no real network in between, and there is one copy of the queue and of the
-  database. A program can die and nothing is lost; a disk cannot. A power cut was not tried.
+  database. A program can die and nothing is lost; a disk cannot. A power cut was not tried; that both wait for the disk before they confirm [was counted](docs/load/durability.md).
+- **The 50,000 vehicles share 2,048 connections in the table above.** With one each, the receiver takes 1.2 GB and refused nothing at 10,000 a second, for
+  some 20 s. It serves 50,000 connections at most, and tells the others to come back later ([how this grows](docs/growth.md)).
+- **There is no login and no encryption.** Whoever reaches the port writes and reads any vehicle, so the ports are open to this computer only.
+- **Nothing old is deleted.** The database only grows.
 - **A device that sends hours late is saved right, and slower.** How much slower was not measured.
 - **The devices do not send again what was refused.** The generator counts it.
 
@@ -106,7 +112,7 @@ All of them, with what was refused: [`docs/adr`](docs/adr/INDEX.md).
 Needs Docker.
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 docker compose run --rm loadgen -rate 10000 -duration 15s
 ```
 
@@ -134,4 +140,5 @@ An answer has at most 10,000 positions. When there is more, `next_from` says fro
 With an AI coding agent, under the rules of [harness](https://github.com/zushw/harness): since the second of its five stages, each one has a plan
 approved before the code, and a review by an agent that did not write it. What has to be true, with the test that proves it, is in
 [`docs/business-rules`](docs/business-rules/00-INDEX.md), and what escaped, with the check it left behind, in
-[`docs/dev/lessons-learned.md`](docs/dev/lessons-learned.md). The first plan, in Portuguese, is [PROJETO.md](PROJETO.md).
+[`docs/dev/lessons-learned.md`](docs/dev/lessons-learned.md). The first plan, in Portuguese, is [PROJETO.md](PROJETO.md). To see the system and not the process, skip
+`.claude/`, `tools/`, `templates/` and `docs/stages/`.

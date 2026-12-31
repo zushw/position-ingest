@@ -90,5 +90,12 @@ of being written as one.
 
 Why the set varied so much was not looked into. After the same writes it used 624 MB of disk, and the lone database 272 MB.
 
-**Not tested:** a power cut. A `kill -9` ends the program and not the computer. The request waits for the sync of the disk,
-which is what a power cut depends on.
+**Not tested:** a power cut. A `kill -9` ends the program and not the computer, and what the system had been given is still written. What a power cut depends on is
+whether each confirmation waited for the disk, and that was counted on both sides:
+
+- MongoDB, by `TestConfirmedMeansOnTheDisk`, above;
+- RabbitMQ, on 2026-12-31, version 4.4.2: with one publisher that waits for each answer, 500 confirmations came with 1,031, 1,000 and 1,000 flushes of the disk, in three rounds, where an idle
+  2 s has 2 to 4. The [page on quorum queues](https://www.rabbitmq.com/docs/quorum-queues) speaks of a majority of the copies and does not say that the disk is waited for; the broker, asked, says
+  `wal_sync_method => datasync`.
+
+That the disk keeps what it said it had kept is up to the disk.

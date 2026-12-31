@@ -53,7 +53,7 @@ Go 1.27, RabbitMQ 4.4, MongoDB 9.0, all in Docker Compose.
 | full suite | `docker compose run --rm test` | real services and the race detector; a Stage closes on this one |
 | suite gate by name | `node tools/test-baseline.mjs` | compares failures with `test-baseline.json` |
 | vet and format | `go vet ./...`, `gofmt -d .` | the hooks run both |
-| run | `docker compose up -d --build` | receiver on 8090, processor metrics on 8091, broker panel on 15672 |
+| run | `docker compose up -d --build --wait` | receiver on 8090, processor metrics on 8091, broker panel on 15672 |
 | measure | `docker compose run --rm loadgen -rate 10000 -duration 15s` | never from Windows: its port forwarding drops connections first |
 | documentation gate | `node tools/docs-check.mjs` | plain Node |
 | hooks test | `node tools/hooks-test.mjs` | plain Node |
@@ -128,7 +128,8 @@ divergence between the two already has a name, it is a `DEFECT` rule, and it is 
 - The path of a packet, and what confirms what: [`vault/ingest/ingest.md`](vault/ingest/ingest.md).
 - Saving is idempotent and does not depend on order (ADR 1.1.0001). A new thing saved per vehicle has to be a set or
   a maximum, or bring its own answer.
-- Only `internal/queue` knows RabbitMQ and only `internal/store` knows MongoDB. Nothing mechanical enforces it.
+- `internal/store` is the only part of the services that knows MongoDB. `internal/queue` owns the queues, the confirmation and the connection to
+  RabbitMQ; `cmd/processor` reads from it with the library itself. Nothing mechanical enforces it.
 - **A number needs its conditions.** Rate in positions **and** in packets, time, how full the database was, and the
   machine. A run of seconds chooses a target; it does not go in the README.
 - No deploy. The GitHub repository, `zushw/position-ingest`, is private. There is no branch protection, so

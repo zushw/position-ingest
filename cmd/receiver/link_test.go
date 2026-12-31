@@ -141,6 +141,7 @@ func TestAStuckConnectionIsReplacedUnderLoad(t *testing.T) {
 // Whoever closes an idle connection first may do it while a request is on its way, and that request gets no answer. The
 // side that sends has to be the first, so ours waits longer than any client is likely to.
 func TestAnIdleConnectionIsNotClosedInAHurry(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +162,29 @@ func TestAnIdleConnectionIsNotClosedInAHurry(t *testing.T) {
 	_ = conn.SetReadDeadline(time.Now().Add(readTimeout + time.Second))
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("idle for less than %s and got %v", readTimeout+time.Second, err)
+	}
+}
+
+// A device that stops in the middle of its packet would hold its connection, and what it takes of memory, for good.
+func TestAPacketThatNeverEndsLosesItsConnection(t *testing.T) {
+	t.Parallel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, listener, "amqp://127.0.0.1:1/", queue.Positions, 1, nil) }()
+	defer func() { stop(); <-served }()
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_, _ = io.WriteString(conn, "POST /v1/positions HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n{")
+	_ = conn.SetReadDeadline(time.Now().Add(readTimeout + 5*time.Second))
+	if _, err := io.Copy(io.Discard, conn); err != nil {
+		t.Errorf("still open %s after it stopped sending: %v", readTimeout+5*time.Second, err)
 	}
 }
 
@@ -257,5 +281,58 @@ func TestABusyBrokerIsNotTakenForADeadOne(t *testing.T) {
 	}
 	if l.current.Load() != first {
 		t.Error("the connection was replaced during the pause")
+	}
+}
+
+// Each connection takes memory, also when it says nothing. Past the limit the newcomer is told to come back, and those who were there
+// first notice nothing.
+func TestOneConnectionTooManyIsToldToComeBack(t *testing.T) {
+	t.Setenv("MAX_CONNECTIONS", "2")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, listener, "amqp://127.0.0.1:1/", queue.Positions, 1, nil) }()
+	defer func() { stop(); <-served }()
+	device := func() *http.Client {
+		c := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
+		t.Cleanup(c.CloseIdleConnections)
+		return c
+	}
+	ask := func(c *http.Client) *http.Response {
+		t.Helper()
+		res, err := c.Get("http://" + listener.Addr().String() + "/healthz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, res.Body)
+		_ = res.Body.Close()
+		return res
+	}
+	first, second, third := device(), device(), device()
+	for _, c := range []*http.Client{first, second} {
+		if got := ask(c).StatusCode; got != http.StatusOK {
+			t.Fatalf("%d with a place free", got)
+		}
+	}
+	if res := ask(third); res.StatusCode != http.StatusServiceUnavailable || res.Header.Get("Retry-After") == "" || !res.Close {
+		t.Errorf("one too many: %d, Retry-After %q, closed %v", res.StatusCode, res.Header.Get("Retry-After"), res.Close)
+	}
+	// Full is when somebody needs to look.
+	if res, err := http.Get("http://" + listener.Addr().String() + "/metrics"); err != nil || res.StatusCode != http.StatusOK {
+		t.Errorf("the metrics cannot be read when it is full: %v (%v)", res, err)
+	} else {
+		_ = res.Body.Close()
+	}
+	if got := ask(first).StatusCode; got != http.StatusOK {
+		t.Errorf("who was there first got %d", got)
+	}
+	first.CloseIdleConnections()
+	for start := time.Now(); ask(third).StatusCode != http.StatusOK; time.Sleep(10 * time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("the place that was left is not given to anybody")
+		}
 	}
 }

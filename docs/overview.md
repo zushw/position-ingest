@@ -31,16 +31,18 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 | `cmd/loadgen` | sends at a fixed rate, measures, and checks the database against what was confirmed |
 | `internal/position` | the packet and the rules it must follow |
 | `internal/batch` | groups items by size or by time |
-| `internal/queue`, `internal/store` | the only places that know RabbitMQ and MongoDB |
+| `internal/queue` | the queues, their limits, what a confirmation means, and a lost connection replaced |
+| `internal/store` | everything that is asked of MongoDB |
 | `internal/retry`, `internal/stop` | insisting without hammering, and ending on time |
 | `load/failures.sh` | takes each part away under load and says whether anything was lost |
+| `load/connections` | plays vehicles with a connection each |
 | `load/fill`, `load/measure.sh` | give each vehicle a past, and measure with it: the target, the system without the queue, and the highest rate |
 
 ## 4. What it is not, yet
 
 - The four cores are what limits it, at some 19,000 positions a second ([`queue.md`](load/queue.md)). Stage 1.5 took a fifth of the CPU
   of the program that saves, which is some 3% of the whole: the highest rate is the same ([`profile.md`](load/profile.md)).
-- Nothing was measured for longer than ten minutes.
+- Nothing was measured for longer than ten minutes. What gives way first with more of everything is in [`growth.md`](growth.md).
 
 Out of scope for good: maps, screens, login, routing, cloud, Kubernetes, several copies of the broker or the
 database.

@@ -74,6 +74,10 @@
       "type": "descriptive",
       "reason": "leaves draft when the owner validates; a claim in it points at the rule or note that owns the fact"
     },
+    "docs/growth.md": {
+      "type": "diagnosis",
+      "reason": "measurements of a day, with their conditions, and reckonings from them; taken again and not refreshed"
+    },
     "docs/test-strategy.md": {
       "type": "diagnosis",
       "reason": "a dated measurement; remeasured as a task, not refreshed by commit count"
