@@ -4,7 +4,8 @@ name: Tests
 # there is one definition of "the tests pass". Without the services the tests that need them are skipped, and a plain
 # "go test" here would be green having proven little.
 #
-# As in docs-check.yml: without branch protection a red job informs, and does not prevent the merge.
+# `main` takes only a pull request with these three jobs green: a job that changes its name here has to change it in that rule
+# too. `develop` is not protected: there a red job informs, and does not prevent the merge.
 on:
   pull_request:
   push:
