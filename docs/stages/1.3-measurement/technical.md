@@ -197,7 +197,7 @@ Task 7 keeps the computer busy for about an hour, in parts that can be stopped. 
 - `[decision]` Task 6: `-report <file>` writes the charts and their numbers. A part that could not be measured is drawn as
   0 and named under the chart. In Docker the file needs a folder of the computer mounted, as `-v ./docs/load:/report`.
 - `[finding]` Task 6: drawn with Mermaid, the line of the charts was almost white on white. It has a colour of its own now, seen in a
-  browser with the same library. The page of GitHub itself was not opened: the repository is private.
+  browser with the same library. The page of GitHub itself was not opened: the repository was private then.
 - `[decision]` After review: the generator no longer refuses to start in a time that has positions. A run that shares its
   time finds positions that are not its own, and fails; so does one that confirmed nothing.
 - `[finding]` Audit: "TestABusyBrokerIsNotTakenForADeadOne" fails when run on Windows against the broker, which ends the

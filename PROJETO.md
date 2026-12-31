@@ -157,4 +157,4 @@ fica.
 
 ## Pendente
 
-- Tornar público o repositório no GitHub, só com o sim do Murilo. Ele foi criado privado em 24/12/2026.
+Nada. O repositório foi criado privado em 24/12/2026 e se tornou público depois da etapa 5.
