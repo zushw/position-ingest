@@ -14,7 +14,7 @@ Which tests keep a change in one part from breaking another. The names of the ca
 | Zone | What lives there | The test that proves it |
 |---|---|---|
 | **A · What was confirmed is not lost** | answer after the broker, acknowledgement after the database, shutdown, a part that stops, hangs or dies | `int` and `worker` through a proxy that takes the service away (`internal/brokertest`), and `load/failures.sh` under load |
-| **B · Repetition and disorder** | the unique index, "only a newer one" | `conc` against the real MongoDB |
+| **B · Repetition and disorder** | the identity of a position, "only a newer one" | `conc` against the real MongoDB |
 | **C · What a device may send** | limits, clock, shape | `unit` |
 | **D · Numbers** | the percentile and the count of the load generator | `unit`; a wrong number here is a lie in the README |
 

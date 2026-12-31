@@ -128,7 +128,8 @@ divergence between the two already has a name, it is a `DEFECT` rule, and it is 
 - The path of a packet, and what confirms what: [`vault/ingest/ingest.md`](vault/ingest/ingest.md).
 - Saving is idempotent and does not depend on order (ADR 1.1.0001). A new thing saved per vehicle has to be a set or
   a maximum, or bring its own answer.
-- Only `internal/queue` knows RabbitMQ and only `internal/store` knows MongoDB. Nothing mechanical enforces it.
+- `internal/store` is the only part of the services that knows MongoDB. `internal/queue` owns the queues, the confirmation and the connection to
+  RabbitMQ; `cmd/processor` reads from it with the library itself. Nothing mechanical enforces it.
 - **A number needs its conditions.** Rate in positions **and** in packets, time, how full the database was, and the
   machine. A run of seconds chooses a target; it does not go in the README.
 - No deploy. The GitHub repository, `zushw/position-ingest`, is private. There is no branch protection, so

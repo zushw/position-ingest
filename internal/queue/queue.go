@@ -1,4 +1,6 @@
-// Package queue is the only place that knows RabbitMQ.
+// Package queue owns what the two services have to agree on: the queues with their limits, what a confirmation means, and how a lost
+// connection is replaced. Whoever reads from the queue talks to the library of RabbitMQ directly: hiding it would be a layer with one
+// user and nothing to swap it for.
 package queue
 
 import (

@@ -31,7 +31,8 @@ Nobody: it is a study project and nothing is deployed. The vehicles are played b
 | `cmd/loadgen` | sends at a fixed rate, measures, and checks the database against what was confirmed |
 | `internal/position` | the packet and the rules it must follow |
 | `internal/batch` | groups items by size or by time |
-| `internal/queue`, `internal/store` | the only places that know RabbitMQ and MongoDB |
+| `internal/queue` | the queues, their limits, what a confirmation means, and a lost connection replaced |
+| `internal/store` | everything that is asked of MongoDB |
 | `internal/retry`, `internal/stop` | insisting without hammering, and ending on time |
 | `load/failures.sh` | takes each part away under load and says whether anything was lost |
 | `load/fill`, `load/measure.sh` | give each vehicle a past, and measure with it: the target, the system without the queue, and the highest rate |
