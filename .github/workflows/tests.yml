@@ -1,0 +1,30 @@
+name: Tests
+
+# The same command as on a computer, with the real RabbitMQ and MongoDB of compose.yaml and the race detector, so that
+# there is one definition of "the tests pass". Without the services the tests that need them are skipped, and a plain
+# "go test" here would be green having proven little.
+#
+# As in docs-check.yml: without branch protection a red job informs, and does not prevent the merge.
+on:
+  pull_request:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: docker compose run --rm test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Every test, with the real services
+        run: docker compose run --rm test
+
+      - name: What the services said
+        if: failure()
+        run: docker compose logs --tail 200 rabbitmq mongo
