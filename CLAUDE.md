@@ -112,7 +112,7 @@ process.
 | a process error that escaped a gate | `docs/dev/lessons-learned.md` |
 | the long **why** of a process rule | the case of each lesson in `docs/dev/history/lessons-narrative.md` |
 | the suite's measurement | `test-baseline.json` (generated) — never a number in prose |
-| a route, an environment variable, a command | `README.md`, `.env.example` |
+| a route, an environment variable, a command | `README.md`, `compose.yaml` |
 | how to **write or prune** a skill, a rule or this file | `.claude/rules/writing-for-agents.md` — loads on its own when `.claude/` is touched |
 | the runtime knobs of the harness (branches, test patterns, floors) | `tools/harness.config.json` |
 
@@ -132,9 +132,9 @@ divergence between the two already has a name, it is a `DEFECT` rule, and it is 
   RabbitMQ; `cmd/processor` reads from it with the library itself. Nothing mechanical enforces it.
 - **A number needs its conditions.** Rate in positions **and** in packets, time, how full the database was, and the
   machine. A run of seconds chooses a target; it does not go in the README.
-- No deploy. The GitHub repository, `zushw/position-ingest`, is private. There is no branch protection, so
+- No deploy. The GitHub repository, `zushw/position-ingest`, is public. There is no branch protection, so
   principle 10 is an agreement, held by the `pre-push` hook of this clone.
-- The owner has to defend every decision in an interview: prefer the version that is easier to explain.
+- The owner has to be able to explain every decision: prefer the version that is easier to explain.
 - Everything here is simulated. No code, name or data from the owner's jobs enters.
 
 
