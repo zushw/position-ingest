@@ -142,3 +142,13 @@ approved before the code, and a review by an agent that did not write it. What h
 [`docs/business-rules`](docs/business-rules/00-INDEX.md), and what escaped, with the check it left behind, in
 [`docs/dev/lessons-learned.md`](docs/dev/lessons-learned.md). The first plan, in Portuguese, is [PROJETO.md](PROJETO.md). To see the system and not the process, skip
 `.claude/`, `tools/`, `templates/` and `docs/stages/`.
+
+The decisions that shape it were mine:
+
+- **RabbitMQ and not Kafka**: each position is used once, and nobody reads the queue again.
+- **The target**: 10,000 a second for ten minutes, one per packet, with the database already full. Empty, it looks faster than it is.
+- **Measuring the system without its queue**, to know what the queue is worth and what it costs.
+- **Keeping the limit of 20 deliveries** of the broker. Turning it off solved a problem and took away a protection, so the processor changed instead.
+- **Asking MongoDB for the disk**, after a loss of 48 positions, and not building a set of servers around a wrong request.
+- **Asking why there was so much memory to clean**, before cleaning it less often.
+- **What stays out**: login, screens and cloud. The subject is how much gets through, and what is lost.
