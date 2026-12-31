@@ -37,6 +37,25 @@ jobs:
       - name: Known flaws in what it depends on
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
+  # Whoever arrives runs these two, one right after the other, on a computer that has nothing of this. The rate is what a small
+  # machine of GitHub can do.
+  first-commands:
+    name: the first commands of the README
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: As they are written, but for the rate
+        run: |
+          docker compose up -d --build --wait
+          docker compose run --rm loadgen -rate 500 -duration 5s
+
+      - name: What the services said
+        if: failure()
+        run: docker compose logs --tail 200
+
   tests:
     name: docker compose run --rm test
     runs-on: ubuntu-latest
