@@ -13,6 +13,7 @@ services:
     image: rabbitmq:4.4.2-management-alpine
     hostname: rabbitmq # the broker names its data after the host
     mem_limit: 1g
+    restart: on-failure
     environment:
       RABBITMQ_DEFAULT_USER: app
       RABBITMQ_DEFAULT_PASS: app
@@ -31,6 +32,7 @@ services:
   mongo:
     image: mongo:9.0.9
     mem_limit: 1536m
+    restart: on-failure
     command: ["--wiredTigerCacheSizeGB", "0.75"]
     volumes: ["mongo:/data/db"]
     ports: ["127.0.0.1:27017:27017"]
