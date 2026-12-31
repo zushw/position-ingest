@@ -103,7 +103,7 @@ saves were confirmed by 9 syncs.
 
 **The very late answers are still there.** Three loads at 10,000 a second had them, within 22 minutes of the same night: that minute without the database, and two normal
 ones, with 99% of the answers under 12.6 and 3.7 s. In the first of the normal ones the disk took more than a second to confirm once, and the entry fell to 4,157 a second with
-CPU to spare. It is what [`queue.md`](queue.md) describes, seen before this change, and [the disk does it without this system](queue.md#it-is-the-disk-and-not-the-system).
+CPU to spare. It is what [`queue.md`](queue.md) describes, seen before this change, and [the disk does it without this system, when it is written to in the same way](queue.md#the-disk-and-this-way-of-writing).
 
 **All three were with the version after**, so it was asked whether the change brings them:
 

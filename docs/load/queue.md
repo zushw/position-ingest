@@ -18,7 +18,7 @@ first run, 124 million at the end of the last.
 - **Its price** is about one core at 10,000 a second, twice as many confirmations asked of the disk, and a highest rate of some 19,000 a second instead of about 29,000, or more.
 - **What limits the entry is the processor**, the four cores together, and not one part of the system.
 - **With the queue, the answers can be very late during a minute without the database and after it**, up to 42 s. The disk of this
-  computer is slow then, and it gets slow [without this system too](#it-is-the-disk-and-not-the-system).
+  computer is slow then, and it gets slow [without this system too](#the-disk-and-this-way-of-writing).
 
 ## A normal day: 10,000 a second for two minutes
 
@@ -102,12 +102,12 @@ in four runs, which says little: nothing is written while the database is away t
 broker with the same 64 MiB, in the night of 2026-12-25, answered everything in under 0.5 s, in one run. Two more pairs were begun and
 stopped before they had a result.
 
-## It is the disk, and not the system
+## The disk, and this way of writing
 
 Measured on 2026-12-30, code of commit `3720976`, 215 to 226 million positions stored, the disk 88% full. Once a second three small writes were timed: from Windows, outside
 Docker; from Docker, straight to its virtual disk; and from Docker, to a common file. When the system is late the three are mostly slow together, so what is slow is under Docker.
 
-**The disk gets slow without the system.** Small programs wrote from Windows, with this project stopped, and each program waited for one write before the next. Docker was open, with some containers
+**The disk gets slow without the system, when it is written to as the system does.** Small programs wrote from Windows, with this project stopped, and each program waited for one write before the next. Docker was open, with some containers
 of other projects doing nothing:
 
 | What was written | Seconds in which half of the writes took 5 ms or more |
@@ -119,7 +119,8 @@ of other projects doing nothing:
 | the three together, as a broker and a database do, 75 s | **32%** |
 | the three together, from Docker | 37% |
 
-It comes and goes by itself, some seconds at a time, and writes all over a file seem to bring it more. That file of 1 GB is written just before, which may weigh too.
+So it is not a defect of the programs of this project, and it is not the disk alone either: with one simple way of writing it is almost never slow, and with the three
+together, which is what a queue and a database side by side do, it is slow in a third of the seconds. It comes and goes, some seconds at a time, and writes all over a file seem to bring it more. That file of 1 GB is written just before, which may weigh too.
 
 **The same system does not get late when the queue does not wait for the disk.** 10,000 a second for 45 s, and in the middle of it another program kept the disk busy for 20 s.
 In turns, two runs of each:
