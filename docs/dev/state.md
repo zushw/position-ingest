@@ -4,8 +4,8 @@
 
 ## In flight
 
-The branch `fix/before-going-public`, on GitHub and not in `develop`: what a review of the whole repository found, before it becomes public. Step 1 is done, and there is no next
-Step yet.
+Nothing. Step 1 is done, and what a review of the whole repository found entered after it (https://github.com/zushw/position-ingest/pull/7).
+There is no next Step yet.
 
 ## Deploy obligations
 
